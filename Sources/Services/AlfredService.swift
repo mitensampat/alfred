@@ -204,7 +204,7 @@ class AlfredService: ObservableObject {
     }
 
     func scanCommitments(contactName: String?, lookbackDays: Int, scanMode: String = "favorites",
-                         requireNotion: Bool = true, force: Bool = false) async throws -> CommitmentScanResult {
+                         requireNotion: Bool = true, force: Bool = false, groupCap: Int = 30) async throws -> CommitmentScanResult {
         guard let orchestrator = orchestrator else {
             throw ServiceError.notInitialized
         }
@@ -233,6 +233,10 @@ class AlfredService: ObservableObject {
             } else {
                 throw ServiceError.missingParameter("contactName required for 'contact' scan mode")
             }
+
+        case "groups":
+            // Only the group-coverage pass below (used by the backfill): no contacts by name.
+            contactsToScan = []
 
         case "full":
             // Scan all active threads (slow but comprehensive)
@@ -267,16 +271,17 @@ class AlfredService: ObservableObject {
         var totalSaved = 0
         var totalSkippedNewMessages = 0
 
-        for contact in syncContacts {
-            let allMessages = try await orchestrator.fetchMessagesForContact(contact, since: fullLookbackDate)
+        var scannedThreadIds = Set<String>()
 
-            guard !allMessages.isEmpty else { continue }
-
+        // One thread at a time: read what is new since the last scan, extract, record. The
+        // contact pass and the group-coverage pass below both go through here.
+        func scanThreads(_ allMessages: [(message: Message, platform: MessagePlatform, threadName: String, threadId: String)]) async throws {
             let groupedByThread = Dictionary(grouping: allMessages) { $0.threadName }
 
             for (threadName, threadMessages) in groupedByThread {
                 guard let firstMessage = threadMessages.first else { continue }
                 let threadId = firstMessage.threadId
+                scannedThreadIds.insert(threadId)
 
                 // INCREMENTAL SCAN: Only analyze messages newer than the last scan.
                 // `force` re-reads the whole window instead, which is what a person asking to
@@ -376,6 +381,35 @@ class AlfredService: ObservableObject {
                     messagesScanned: newMessages.count,
                     commitmentsFound: extraction.commitments.count
                 )
+            }
+        }
+
+        for contact in syncContacts {
+            let allMessages = try await orchestrator.fetchMessagesForContact(contact, since: fullLookbackDate)
+            guard !allMessages.isEmpty else { continue }
+            try await scanThreads(allMessages)
+        }
+
+        // Group coverage. Favourites are a short hand-kept list; most of the work happens in
+        // groups that are not on it. So every scan also reads the groups the user actually took
+        // part in during the window, or was addressed in, that the pass above did not reach.
+        // Each one costs a model call only when it has messages newer than its last scan.
+        if scanMode != "contact" {
+            let picked = orchestrator.participatedGroups(since: fullLookbackDate, excluding: scannedThreadIds, cap: 500)
+            // The cap counts groups that are actually read. One with nothing new since its last
+            // scan costs nothing and is passed over, so the groups a busy run could not reach are
+            // first in line on the next one instead of being starved by the same top thirty.
+            var read = 0, waiting = 0
+            for g in picked {
+                if !force, let mark = tracker.getLastMessageTimestamp(threadId: g.jid),
+                   !g.messages.contains(where: { $0.message.timestamp > mark }) { continue }
+                if read >= groupCap { waiting += 1; continue }
+                read += 1
+                do { try await scanThreads(g.messages) }
+                catch { print("  ✗ Group scan failed for \(g.name): \(error.localizedDescription)") }
+            }
+            if read + waiting > 0 {
+                print("👥 Group coverage: read \(read) group(s) you took part in beyond favourites" + (waiting > 0 ? ", \(waiting) left for the next run" : ""))
             }
         }
 

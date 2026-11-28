@@ -1799,6 +1799,50 @@ class BriefingOrchestrator {
         return allMessages
     }
 
+    /// One group worth reading for commitments, and why.
+    struct GroupPick {
+        let jid: String
+        let name: String
+        let yours: Int        // messages you sent in the window
+        let addressed: Int    // messages that @-mention you or reply to you
+        let total: Int
+        let messages: [(message: Message, platform: MessagePlatform, threadName: String, threadId: String)]
+    }
+
+    /// The WhatsApp groups the user is actually in the conversation of since `since`.
+    ///
+    /// A group earns a scan by what the user did in it, or by being spoken to in it: one message
+    /// of theirs is enough (a promise takes one line), and so is one message that @-mentions them
+    /// or replies to them (that is how work gets handed over). Volume from everyone else counts
+    /// for nothing. Muted groups and threads excluded in config are never read. Ranked by how
+    /// involved the user is, then capped, so a busy day cannot turn one scan into hundreds of calls.
+    func participatedGroups(since: Date, excluding: Set<String>, cap: Int) -> [GroupPick] {
+        guard config.messaging.whatsapp.enabled, cap > 0 else { return [] }
+        let threads: [MessageThread]
+        do {
+            try whatsappReader.connect()
+            threads = try whatsappReader.fetchThreads(since: since)
+            whatsappReader.disconnect()
+        } catch {
+            print("  ✗ Group coverage: could not read WhatsApp threads: \(error)")
+            return []
+        }
+        let muted = GroupService.muted()
+        let optedOut = ThreadEligibility.fromConfig().excluded
+        var picks: [GroupPick] = []
+        for t in threads {
+            let jid = t.contactIdentifier
+            guard DeskService.isGroupThread(jid), !excluding.contains(jid), !muted.contains(jid),
+                  !optedOut.contains(jid), !optedOut.contains(t.threadName) else { continue }
+            let yours = t.messages.filter { $0.direction == .outgoing }.count
+            let addressed = t.messages.filter { $0.direction == .incoming && $0.addressedToMe == true }.count
+            guard yours > 0 || addressed > 0 else { continue }
+            picks.append(GroupPick(jid: jid, name: t.threadName, yours: yours, addressed: addressed, total: t.messages.count,
+                                   messages: t.messages.map { ($0, .whatsapp, t.threadName, jid) }))
+        }
+        return Array(picks.sorted { ($0.addressed * 3 + $0.yours) > ($1.addressed * 3 + $1.yours) }.prefix(cap))
+    }
+
     /// Helper function to check if a thread is a self-thread (messages to yourself)
     /// Handles all common name variations and formats
     private func isSelfThread(_ thread: MessageThread, userFullName: String) -> Bool {

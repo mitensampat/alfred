@@ -73,12 +73,15 @@ enum TodoService {
             }
             // A new to-do arrives with the words it came from.
             if r.created, let ev = CommitmentScanTracker.shared.evidence(hash: c.hash) {
-                store.update(r.id, ["evidence": ev.quote, "evidence_by": ev.saidBy ?? NSNull(), "evidence_at": ev.saidAt ?? NSNull(),
-                                    "because": ev.because ?? NSNull()],
-                             markDirty: false, touch: false)
+                var f: [String: Any?] = ["evidence": ev.quote, "evidence_by": ev.saidBy ?? NSNull(), "evidence_at": ev.saidAt ?? NSNull(),
+                                         "because": ev.because ?? NSNull()]
+                // In a group, the day it was said is the day it started waiting.
+                if inGroup, let said = ev.saidAt, ISO8601DateFormatter().date(from: said) != nil { f["created_at"] = said }
+                store.update(r.id, f, markDirty: false, touch: false)
             }
         }
         if firstRun { store.setMeta("commitments_imported", TodoStore.nowISO()) }
+        GroupService.correctAges()
         normalizeAndMerge()
         TodoEvidence.backfillIfDue()
 

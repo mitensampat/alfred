@@ -14370,6 +14370,38 @@ extension HTTPServer {
             guard let jid = request.queryParams["jid"]?.trimmedNonEmpty else { return bad("jid required") }
             return ok(GroupService.detail(jid: jid, schedules: await rewireSchedules()))
 
+        // Which groups a scan would read, and why — no model calls, nothing written. `days` is the
+        // window (default 3, what the scheduled scan uses).
+        case ("GET", "/api/v2/groups/coverage"):
+            guard let orch = alfredService.orchestrator else { return bad("not ready") }
+            let days = max(1, min(30, Int(request.queryParams["days"] ?? "") ?? 3))
+            let since = Calendar.current.date(byAdding: .day, value: -days, to: Date()) ?? Date()
+            let picks = orch.participatedGroups(since: since, excluding: [], cap: 500)
+            let tracker = CommitmentScanTracker.shared
+            let rows = picks.map { g -> [String: Any] in
+                let mark = tracker.getLastMessageTimestamp(threadId: g.jid)
+                let fresh = mark.map { m in g.messages.filter { $0.message.timestamp > m }.count } ?? g.total
+                return ["name": g.name, "jid": g.jid, "yours": g.yours, "addressed": g.addressed, "messages": g.total,
+                        "scanned_before": mark != nil, "unread_by_alfred": fresh]
+            }
+            return ok(["days": days, "groups": rows, "count": rows.count,
+                       "never_scanned": rows.filter { ($0["scanned_before"] as? Bool) == false }.count,
+                       "with_new_messages": rows.filter { ($0["unread_by_alfred"] as? Int ?? 0) > 0 }.count])
+
+        // Read the last `days` (default 14) of every group you took part in. Groups already scanned
+        // only have their newer messages read, so running it twice costs nothing the second time.
+        case ("POST", "/api/v2/groups/backfill"):
+            let days = max(1, min(30, Int(v2Param(request, "days") ?? "") ?? 14))
+            do {
+                let r = try await alfredService.scanCommitments(contactName: nil, lookbackDays: days, scanMode: "groups",
+                                                                requireNotion: false, groupCap: 150)
+                TodoService.reconcileCommitments()
+                return ok(["ok": true, "days": days, "found": r.totalFound, "saved": r.saved,
+                           "receipt": "Read \(days) days of your groups · \(r.saved) new"])
+            } catch {
+                return ok(["ok": false, "error": error.localizedDescription])
+            }
+
         case ("POST", "/api/v2/groups/mute"), ("POST", "/api/v2/groups/unmute"):
             guard let jid = v2Param(request, "jid"), DeskService.isGroupThread(jid) else { return bad("jid required") }
             let name = GroupService.name(of: jid)

@@ -92,6 +92,32 @@ enum GroupService {
         return moved
     }
 
+    // MARK: - Age
+
+    private static var agedThisProcess = false
+
+    /// A group to-do is as old as the message it came from. A scan that reads two weeks of a group
+    /// in one go finds things said ten days ago; listing them as "today" hides exactly the ones
+    /// that have waited longest. Where the evidence records when it was said, that is the age.
+    @discardableResult
+    static func correctAges() -> Int {
+        lock.lock()
+        if agedThisProcess { lock.unlock(); return 0 }
+        agedThisProcess = true
+        lock.unlock()
+        let iso = ISO8601DateFormatter()
+        let store = TodoStore.shared
+        var fixed = 0
+        for t in store.all(where: "status IN ('open', 'suggested') AND source = 'commitment' AND evidence_at IS NOT NULL AND thread_id LIKE '%@g.us'") {
+            guard let said = t.evidenceAt.flatMap({ iso.date(from: $0) }), let made = iso.date(from: t.createdAt),
+                  made.timeIntervalSince(said) > 3600 else { continue }
+            store.update(t.id, ["created_at": iso.string(from: said)], markDirty: false, touch: false)
+            fixed += 1
+        }
+        if fixed > 0 { print("👥 To-dos: \(fixed) group item(s) dated to when they were said") }
+        return fixed
+    }
+
     // MARK: - Mute
 
     private static let mutedKey = "muted_groups"
