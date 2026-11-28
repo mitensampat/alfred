@@ -40,7 +40,29 @@ class ReflectionExtractionService {
             maxTokens: 1024
         )
 
-        return parseExtraction(response)
+        return Self.onWorkspaceNames(parseExtraction(response))
+    }
+
+    /// File each theme under its workspace's own name. The prompt shows workspaces by the name
+    /// the user sees, which after a rename is not the name the workspace's id is the hash of;
+    /// saved as extracted, that reflection would start a second theme beside the real one.
+    static func onWorkspaceNames(_ e: ReflectionExtraction) -> ReflectionExtraction {
+        var themes: [String] = []
+        var seen = Set<String>()
+        for t in e.themes {
+            let c = ThemeIdentity.canonicalName(t)
+            if seen.insert(c).inserted { themes.append(c) }
+        }
+        var classifications: [String: String] = [:]
+        for (t, c) in e.themeClassifications { classifications[ThemeIdentity.canonicalName(t)] = c }
+        return ReflectionExtraction(
+            contentSummary: e.contentSummary,
+            themes: themes,
+            themeClassifications: classifications,
+            openQuestions: e.openQuestions,
+            mentalModelShifts: e.mentalModelShifts,
+            decisions: e.decisions,
+            itemThemes: e.itemThemes.mapValues { ThemeIdentity.canonicalName($0) })
     }
 
     // MARK: - Prompt Construction

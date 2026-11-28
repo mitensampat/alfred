@@ -242,6 +242,8 @@ enum DeskService {
     /// live in the theme facet metadata (new fields, set via /api/desk/front/meta); when
     /// absent we degrade to name + state + last movement rather than showing blank cells.
     static func buildFronts() -> [[String: Any]] {
+        // Reworded themes must already be back on their workspace, or it reads as gone quiet.
+        ThemeIdentity.ensureReconciled()
         let store = SelfModelStore.shared
         let promoted = SelfModelService.promotedThemeIds(store: store)
         let facets = store.getFacets(kind: "theme")
@@ -250,22 +252,46 @@ enum DeskService {
             .compactMap { $0["id"] as? String })
         // metadata by theme id, for owner/stage overrides.
         var metaById: [String: [String: String]] = [:]
+        var displayById: [String: String] = [:]
         for f in facets {
-            if let id = f["id"] as? String, let m = f["metadata"] as? [String: String] {
-                metaById[id] = m
-            }
+            guard let id = f["id"] as? String else { continue }
+            if let m = f["metadata"] as? [String: String] { metaById[id] = m }
+            if let s = f["statement"] as? String, !s.isEmpty { displayById[id] = s }
         }
 
-        let themes = ReflectionStore.shared.getThemesWithState(days: 60, limit: 200).filter {
-            let id = SelfModelSynthesizer.stableId("theme", ($0["theme"] as? String) ?? "")
-            return promoted.contains(id) && !doneIds.contains(id)
+        // One front per WORKSPACE, not per wording. Several theme names can belong to one
+        // workspace (a rename, a merged-away name, a lexical near-duplicate the materializer
+        // files under the dominant name); each resolves to the same id, so their activity is
+        // combined here instead of showing twice or, worse, missing the promoted facet entirely.
+        let canon = SelfModelSynthesizer.canonicalThemeMap()
+        let tempRank: [String: Int] = ["hot": 3, "warming": 2, "cooling": 1, "resolved": 0]
+        var order: [String] = []
+        var byWorkspace: [String: [String: Any]] = [:]
+        for row in ReflectionStore.shared.getThemesWithState(days: 60, limit: 200) {
+            let raw = (row["theme"] as? String) ?? ""
+            guard !raw.isEmpty else { continue }
+            let id = ThemeIdentity.id(for: raw, canon: canon)
+            guard promoted.contains(id) && !doneIds.contains(id) else { continue }
+            guard var cur = byWorkspace[id] else {
+                order.append(id)
+                byWorkspace[id] = row
+                continue
+            }
+            let inputs = (cur["inputs_this_week"] as? Int ?? 0) + (row["inputs_this_week"] as? Int ?? 0)
+            let hottest = [cur["temperature"] as? String ?? "cooling", row["temperature"] as? String ?? "cooling"]
+                .max { (tempRank[$0] ?? 0) < (tempRank[$1] ?? 0) } ?? "cooling"
+            // The card describes the latest movement, so the most recently active wording leads.
+            if (row["days_since"] as? Int ?? 999) < (cur["days_since"] as? Int ?? 999) { cur = row }
+            cur["inputs_this_week"] = inputs
+            cur["temperature"] = hottest
+            byWorkspace[id] = cur
         }
 
         var out: [[String: Any]] = []
-        for t in themes {
-            let name = (t["theme"] as? String) ?? ""
+        for id in order {
+            guard let t = byWorkspace[id] else { continue }
+            let name = displayById[id] ?? (t["theme"] as? String) ?? ""
             guard !name.isEmpty else { continue }
-            let id = SelfModelSynthesizer.stableId("theme", name)
             let meta = metaById[id] ?? [:]
             let state = (meta["stage"]?.nonEmpty) ?? (t["state"] as? String) ?? "moving"
             let owner = (meta["owner"]?.nonEmpty) ?? "you"

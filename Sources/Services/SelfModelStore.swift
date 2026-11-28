@@ -166,6 +166,19 @@ class SelfModelStore {
             PRIMARY KEY (a_theme, b_theme)
         );
         CREATE INDEX IF NOT EXISTS idx_merge_status ON merge_proposal(status);
+
+        -- Theme aliases: every OTHER wording a workspace is known by -> the workspace's facet
+        -- id. A theme's id is a hash of its name, so without this a reworded or renamed theme
+        -- is, to everything keyed by id, a different theme. 'derived' rows are rebuilt from
+        -- renames and merges by ThemeIdentity.reconcile(); 'manual' rows are kept.
+        CREATE TABLE IF NOT EXISTS theme_alias (
+            name_key TEXT PRIMARY KEY,   -- lowercased, trimmed
+            name TEXT NOT NULL,          -- as written, so reflections can be found by it
+            theme_id TEXT NOT NULL,
+            source TEXT NOT NULL DEFAULT 'derived',
+            ts TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_theme_alias_theme ON theme_alias(theme_id);
         """
 
         var errMsg: UnsafeMutablePointer<CChar>?
@@ -868,6 +881,89 @@ class SelfModelStore {
         return resolved
     }
 
+    // MARK: - Theme aliases
+
+    /// Every theme facet with both of its names, dismissed ones included — a merged-away
+    /// workspace is dismissed, and its names are exactly the ones that need an alias.
+    func themeFacetNames() -> [(id: String, raw: String, user: String?, verdict: String?)] {
+        dbLock.lock()
+        defer { dbLock.unlock() }
+        guard let db = db else { return [] }
+        var out: [(id: String, raw: String, user: String?, verdict: String?)] = []
+        var stmt: OpaquePointer?
+        let sql = "SELECT id, statement, user_statement, user_verdict FROM self_facet WHERE kind = 'theme' AND status <> 'archived'"
+        if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                guard let id = columnText(stmt, 0) else { continue }
+                let user = columnText(stmt, 2).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+                out.append((id, columnText(stmt, 1) ?? "", user, columnText(stmt, 3)))
+            }
+        }
+        sqlite3_finalize(stmt)
+        return out
+    }
+
+    func themeAliases() -> [(key: String, name: String, themeId: String, source: String)] {
+        dbLock.lock()
+        defer { dbLock.unlock() }
+        guard let db = db else { return [] }
+        var out: [(key: String, name: String, themeId: String, source: String)] = []
+        var stmt: OpaquePointer?
+        if sqlite3_prepare_v2(db, "SELECT name_key, name, theme_id, source FROM theme_alias", -1, &stmt, nil) == SQLITE_OK {
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                guard let k = columnText(stmt, 0), let id = columnText(stmt, 2) else { continue }
+                out.append((k, columnText(stmt, 1) ?? k, id, columnText(stmt, 3) ?? "derived"))
+            }
+        }
+        sqlite3_finalize(stmt)
+        return out
+    }
+
+    /// Replace every derived alias with `rows` in one transaction. Manual rows are untouched
+    /// and win where both name the same wording.
+    func replaceDerivedThemeAliases(_ rows: [(key: String, name: String, themeId: String)]) {
+        dbLock.lock()
+        defer { dbLock.unlock() }
+        guard let db = db else { return }
+        sqlite3_exec(db, "BEGIN IMMEDIATE", nil, nil, nil)
+        sqlite3_exec(db, "DELETE FROM theme_alias WHERE source = 'derived'", nil, nil, nil)
+        var stmt: OpaquePointer?
+        let sql = "INSERT OR IGNORE INTO theme_alias (name_key, name, theme_id, source, ts) VALUES (?, ?, ?, 'derived', ?)"
+        if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
+            let ts = isoNow()
+            let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+            for r in rows {
+                sqlite3_reset(stmt)
+                sqlite3_bind_text(stmt, 1, (r.key as NSString).utf8String, -1, transient)
+                sqlite3_bind_text(stmt, 2, (r.name as NSString).utf8String, -1, transient)
+                sqlite3_bind_text(stmt, 3, (r.themeId as NSString).utf8String, -1, transient)
+                sqlite3_bind_text(stmt, 4, (ts as NSString).utf8String, -1, transient)
+                sqlite3_step(stmt)
+            }
+        }
+        sqlite3_finalize(stmt)
+        sqlite3_exec(db, "COMMIT", nil, nil, nil)
+    }
+
+    /// Record one alias by hand (a merge made by name, where no facet records it).
+    @discardableResult
+    func recordThemeAlias(key: String, name: String, themeId: String) -> Bool {
+        dbLock.lock()
+        defer { dbLock.unlock() }
+        guard let db = db else { return false }
+        var stmt: OpaquePointer?
+        let sql = "INSERT OR REPLACE INTO theme_alias (name_key, name, theme_id, source, ts) VALUES (?, ?, ?, 'manual', ?)"
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return false }
+        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        sqlite3_bind_text(stmt, 1, (key as NSString).utf8String, -1, transient)
+        sqlite3_bind_text(stmt, 2, (name as NSString).utf8String, -1, transient)
+        sqlite3_bind_text(stmt, 3, (themeId as NSString).utf8String, -1, transient)
+        sqlite3_bind_text(stmt, 4, (isoNow() as NSString).utf8String, -1, transient)
+        let ok = sqlite3_step(stmt) == SQLITE_DONE
+        sqlite3_finalize(stmt)
+        return ok
+    }
+
     /// All lineage edges as (facet_id, theme_id) pairs.
     func allLineage() -> [(facet: String, theme: String)] {
         dbLock.lock()
@@ -1280,6 +1376,9 @@ class SelfModelStore {
         row["id"] = columnText(stmt, 0) ?? ""
         row["kind"] = columnText(stmt, 1) ?? ""
         row["statement"] = columnText(stmt, 2) ?? ""
+        // The synthesized name, before any rename. For a theme this is the name its id is the
+        // hash of, and the name its reflections are filed under.
+        row["raw_statement"] = row["statement"]
         row["confidence"] = sqlite3_column_double(stmt, 3)
         row["status"] = columnText(stmt, 4) ?? ""
         row["first_seen"] = columnText(stmt, 5)

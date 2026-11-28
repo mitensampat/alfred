@@ -285,6 +285,23 @@ class ReflectionStore {
         return results
     }
 
+    /// Every theme name any reflection is filed under, all time. The alias reconciler needs the
+    /// full set: a workspace that went quiet under an old wording is exactly what it looks for.
+    func allThemeNames() -> [String] {
+        dbLock.lock()
+        defer { dbLock.unlock() }
+        guard let db = db else { return [] }
+        var stmt: OpaquePointer?
+        var all: Set<String> = []
+        if sqlite3_prepare_v2(db, "SELECT DISTINCT themes_json FROM reflections", -1, &stmt, nil) == SQLITE_OK {
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                if let themes = jsonDecode(columnText(stmt, 0)) as? [String] { all.formUnion(themes) }
+            }
+        }
+        sqlite3_finalize(stmt)
+        return all.sorted()
+    }
+
     /// Get all existing theme strings for normalization during extraction
     func getExistingThemes() -> [String] {
         dbLock.lock()
@@ -1292,7 +1309,7 @@ class ReflectionStore {
         sqlite3_exec(db, "BEGIN IMMEDIATE", nil, nil, nil)
 
         // 1. Find every reflection that references the source theme.
-        let selectSql = "SELECT id, themes_json, theme_classifications_json FROM reflections WHERE themes_json LIKE ?"
+        let selectSql = "SELECT id, themes_json, theme_classifications_json FROM reflections WHERE themes_json LIKE ? OR themes_json LIKE ?"
         var stmt: OpaquePointer?
         var rowsToUpdate: [(id: Int64, themes: [String], classifications: [String: String])] = []
 
@@ -1300,6 +1317,10 @@ class ReflectionStore {
             // Quoted JSON form so we don't match a theme whose name is a substring of another.
             let likeNeedle = "%\"\(source)\"%"
             sqlite3_bind_text(stmt, 1, (likeNeedle as NSString).utf8String, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+            // The stored JSON escapes "/" as "\/", so a name with a slash in it never matched
+            // the plain needle and the merge silently did nothing.
+            let escapedNeedle = likeNeedle.replacingOccurrences(of: "/", with: "\\/")
+            sqlite3_bind_text(stmt, 2, (escapedNeedle as NSString).utf8String, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
 
             while sqlite3_step(stmt) == SQLITE_ROW {
                 let id = sqlite3_column_int64(stmt, 0)

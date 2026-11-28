@@ -27,6 +27,15 @@ enum SelfModelSynthesizer {
     /// Stable, deterministic facet id from a prefix + text. Used by callers that
     /// mint facets outside the materialize pass (e.g. resolving a question → belief).
     static func stableId(_ prefix: String, _ text: String) -> String {
+        // A theme is the one kind of facet with more than one wording: a rename or a merge
+        // leaves the workspace's id on its original name. Resolve through the aliases so every
+        // caller holding a name lands on the workspace, not on a hash nothing else shares.
+        if prefix == "theme" { return ThemeIdentity.id(for: text) }
+        return "\(prefix)_" + fnv1a(text)
+    }
+
+    /// The id a name hashes to, ignoring aliases. Only the alias layer itself needs this.
+    static func hashedId(_ prefix: String, _ text: String) -> String {
         return "\(prefix)_" + fnv1a(text)
     }
 
@@ -63,6 +72,8 @@ enum SelfModelSynthesizer {
     static func materialize() -> [String: Int] {
         guard materializeLock.try() else { return lastCounts }
         defer { materializeLock.unlock() }
+        // Before anything is keyed by theme: fold reworded themes back into their workspace.
+        ThemeIdentity.reconcile()
         let store = ReflectionStore.shared
         let facets = SelfModelStore.shared
         let now = ISO8601DateFormatter().string(from: Date())
@@ -81,12 +92,17 @@ enum SelfModelSynthesizer {
             let name = canon[rawName] ?? rawName          // the canonical workspace
             let state = t["state"] as? String ?? "researching"
             if state == "archived" { continue }
-            if madeThemes.contains(name) { continue }      // a near-dup already made this workspace
-            madeThemes.insert(name)
+            // The workspace this wording belongs to. Usually its own hash; a known alias
+            // (a rename, a merged-away name) lands on the existing workspace instead of minting
+            // a second facet for it — and keeps that workspace's own name.
+            let themeId = ThemeIdentity.id(for: name)
+            if madeThemes.contains(themeId) { continue }   // a near-dup already made this workspace
+            madeThemes.insert(themeId)
+            let storedName = ThemeIdentity.storedName(forId: themeId) ?? name
             let temp = t["temperature"] as? String ?? "cooling"
             let conf = temp == "hot" ? 0.9 : (temp == "warming" ? 0.7 : 0.5)
             _ = facets.upsertFacet(
-                id: "theme_" + fnv1a(name), kind: "theme", statement: name,
+                id: themeId, kind: "theme", statement: storedName,
                 confidence: conf, status: "active",
                 firstSeen: t["first_seen"] as? String ?? now,
                 lastSeen: t["last_activity"] as? String ?? now,

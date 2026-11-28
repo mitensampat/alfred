@@ -151,6 +151,8 @@ enum SelfModelConvergence {
             }
             applied += 1
         }
+        // The renames and merges just made are new aliases; pick them up now, not tomorrow.
+        if applied > 0 { ThemeIdentity.reconcile() }
         return (applied, merged)
     }
 

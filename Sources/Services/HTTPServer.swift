@@ -13733,6 +13733,9 @@ extension HTTPServer {
         }
         let statement = (request.queryParams["statement"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let ok = SelfModelStore.shared.setUserStatement(id: id, statement: statement.isEmpty ? nil : statement)
+        // A renamed workspace has a second wording from this moment; alias it before the
+        // extractor is next shown the new name.
+        if id.hasPrefix("theme_") { ThemeIdentity.reconcile() }
         return HTTPResponse(statusCode: 200, body: ["ok": ok, "cleared": statement.isEmpty])
     }
 
@@ -14040,6 +14043,9 @@ extension HTTPServer {
         guard let movedCount = ReflectionStore.shared.mergeThemes(source: source, target: target) else {
             return HTTPResponse(statusCode: 500, body: ["error": "Merge failed"])
         }
+        // A merge by name leaves nothing on the facets to say the old wording is this
+        // workspace now; without the alias the next extraction to use it starts a new theme.
+        ThemeIdentity.recordMerge(from: source, into: target)
         return HTTPResponse(statusCode: 200, body: [
             "message": "Themes merged",
             "from": source,
