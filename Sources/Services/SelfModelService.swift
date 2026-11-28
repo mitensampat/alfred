@@ -73,6 +73,24 @@ enum SelfModelService {
         }
     }
 
+    private static let freshnessLock = NSLock()
+
+    /// Recompute the model if it is older than `maxAge`. For surfaces that are built FROM the
+    /// model without showing it — the Desk decides which themes are fronts from each
+    /// workspace's stored frequency and lineage, and those were only ever recomputed when the
+    /// Model page was opened. Leave that page shut for a week and the Desk ran on week-old
+    /// promotion data: 6 fronts where a fresh model gave 13.
+    ///
+    /// The claim is taken before the run, so requests arriving while one is in flight carry on
+    /// with what is stored instead of queueing behind it.
+    static func ensureFresh(maxAge: TimeInterval) {
+        freshnessLock.lock()
+        let stale = lastMaterialize.map { Date().timeIntervalSince($0) > maxAge } ?? true
+        if stale { lastMaterialize = Date() }
+        freshnessLock.unlock()
+        if stale { SelfModelSynthesizer.materialize() }
+    }
+
     static func synthesize() -> [String: Any] {
         let store = SelfModelStore.shared
         ensureMaterialized(store)

@@ -242,6 +242,9 @@ enum DeskService {
     /// live in the theme facet metadata (new fields, set via /api/desk/front/meta); when
     /// absent we degrade to name + state + last movement rather than showing blank cells.
     static func buildFronts() -> [[String: Any]] {
+        // Which themes are fronts is read off the stored model; keep it no more than ten
+        // minutes old, whether or not anyone has opened the Model page.
+        SelfModelService.ensureFresh(maxAge: 600)
         // Reworded themes must already be back on their workspace, or it reads as gone quiet.
         ThemeIdentity.ensureReconciled()
         let store = SelfModelStore.shared
