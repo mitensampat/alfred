@@ -292,8 +292,8 @@ Alfred's learning system has 3 layers:
 
 ## Git State Notes
 
-- Latest release: `v5.2.1` (You-Wiki refreshes on each Notion pull, 4×/day). Prior: `v5.2.0` (Notion diff pull 4×/day + cross-day cadence catch-up), `v5.1.1` (@schedule direct-block fixes), `v5.1.0` (@schedule end-to-end + belief-durability + You-Wiki)
-- Version in code: `5.2.1` (in `Sources/App/main.swift` `static let version` — single source of truth; also mirrored in `scripts/build-dmg.sh` `VERSION=`)
+- Latest release: `v6.2.0` (Groups tab: commitments made in WhatsApp groups reach the to-do list; the bridge records @-mentions and reply-to; scans cover the groups you take part in; free-form chat with @ tags; Sonnet 5.5). Prior: `v6.1.2` (to-dos that explain themselves), `v6.1.1`, `v6.1.0` (the interpret stage), `v6.0.0` (one surface, one to-do list)
+- Version in code: `6.2.0` (in `Sources/App/main.swift` `static let version` — single source of truth; also mirrored in `scripts/build-dmg.sh` `VERSION=`). The login screen shows it, read from `/api/setup/status`.
 
 ## Post-Deploy Verification Checklist
 

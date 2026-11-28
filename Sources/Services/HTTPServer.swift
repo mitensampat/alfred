@@ -11972,7 +11972,9 @@ extension HTTPServer {
                 "isComplete": status.isComplete,
                 "completedSteps": status.completedSteps,
                 "missingRequirements": status.missingRequirements,
-                "currentStep": status.currentStep
+                "currentStep": status.currentStep,
+                // The login screen shows which build it is talking to, before anyone has signed in.
+                "version": AlfredApp.version
             ]
         )
     }

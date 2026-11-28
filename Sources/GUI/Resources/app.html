@@ -283,6 +283,8 @@ textarea.field{resize:none}
 /* ── login ── */
 .login{min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px}
 .login .box{width:min(360px,100%)}
+.loginmeta{margin-top:18px;display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:13px;color:var(--quiet);font-variant-numeric:tabular-nums}
+.loginmeta time{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:15px;letter-spacing:.04em;color:var(--body)}
 .loading{padding:40px 0;color:var(--quiet);font-size:15px}
 @media (prefers-reduced-motion: reduce){ .card{transition:none} }
 </style>
@@ -296,6 +298,7 @@ textarea.field{resize:none}
     <input id="pass" class="field" type="password" autocomplete="current-password" autofocus>
     <div id="loginErr" class="label" style="color:var(--warmtext);margin-top:8px;min-height:18px"></div>
     <button class="btn big" style="width:100%;margin-top:6px" type="submit">Open</button>
+    <div class="loginmeta" aria-live="off"><span id="loginVer"></span><time id="loginClock" aria-label="Current time"></time></div>
   </form>
 </div>
 
@@ -367,6 +370,7 @@ async function boot() {
   try {
     const st = await (await fetch('/api/setup/status')).json();
     if (st && st.isComplete === false) { location.href = '/setup.html' + location.search; return; }
+    if (st && st.version) S.version = st.version;
   } catch (e) {}
   // The Mac launcher opens "/?passcode=…": sign in with it once, then take it out of the address bar.
   const qp = new URLSearchParams(location.search);
@@ -387,7 +391,22 @@ async function boot() {
   } catch (e) {}
   S.token = t; start();
 }
-function showLogin() { document.getElementById('login').classList.remove('hidden'); document.getElementById('app').classList.add('hidden'); ['tabbar','fab'].forEach(id => document.getElementById(id).classList.add('hidden')); }
+// The login screen says which build this is and keeps the time, so a glance tells you the app
+// is alive and current before you sign in. The clock only ticks while the screen is showing.
+let _loginClockT = null;
+function loginClockTick() {
+  const el = document.getElementById('loginClock'); if (!el) return;
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  el.textContent = p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  el.setAttribute('datetime', d.toISOString());
+}
+function loginMeta(on) {
+  clearInterval(_loginClockT); _loginClockT = null;
+  if (!on) return;
+  const v = document.getElementById('loginVer'); if (v) v.textContent = S.version ? 'Version ' + S.version : '';
+  loginClockTick(); _loginClockT = setInterval(loginClockTick, 1000);
+}
+function showLogin() { loginMeta(true); document.getElementById('login').classList.remove('hidden'); document.getElementById('app').classList.add('hidden'); ['tabbar','fab'].forEach(id => document.getElementById(id).classList.add('hidden')); }
 async function login(e) {
   e.preventDefault();
   const passcode = document.getElementById('pass').value;
@@ -396,6 +415,7 @@ async function login(e) {
   else document.getElementById('loginErr').textContent = r.error || 'That passcode did not work.';
 }
 function start() {
+  loginMeta(false);
   document.getElementById('login').classList.add('hidden');
   document.getElementById('app').classList.remove('hidden');
   ['tabbar','fab'].forEach(id => document.getElementById(id).classList.remove('hidden'));
