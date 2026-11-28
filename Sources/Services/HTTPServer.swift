@@ -13165,7 +13165,7 @@ extension HTTPServer {
 
     /// POST to the local whatsmeow bridge (tools/wa-bridge on 127.0.0.1:8790). Returns a
     /// friendly error when the bridge isn't running or the account isn't paired.
-    private func sendViaWhatsAppBridge(jid: String, message: String) async -> (ok: Bool, error: String) {
+    private func sendViaWhatsAppBridge(jid: String, message: String, quoteId: String? = nil) async -> (ok: Bool, error: String) {
         guard !AlfredPaths.isEval else { return (false, "blocked: ALFRED_EVAL") }
         let addr = ProcessInfo.processInfo.environment["WA_BRIDGE_ADDR"] ?? "127.0.0.1:8790"
         guard let url = URL(string: "http://\(addr)/send") else { return (false, "bad bridge url") }
@@ -13173,7 +13173,9 @@ extension HTTPServer {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.timeoutInterval = 25
-        req.httpBody = try? JSONSerialization.data(withJSONObject: ["jid": jid, "message": message])
+        var payload: [String: Any] = ["jid": jid, "message": message]
+        if let q = quoteId, !q.isEmpty { payload["quote_id"] = q }   // the send becomes a reply to that message
+        req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
         do {
             let (data, _) = try await URLSession.shared.data(for: req)
             guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -14342,7 +14344,14 @@ extension HTTPServer {
                 }
                 jid = direct
             }
-            let sent = await sendViaWhatsAppBridge(jid: jid, message: text)
+            // In the group, the reply quotes the message the to-do came from, so everyone can see
+            // what is being answered. Off with "quote": "false", and skipped when that exact
+            // message cannot be found.
+            var quoteId: String? = nil
+            if inGroup, jid == home, v2Param(request, "quote") != "false" {
+                quoteId = await TodoEvidence.sourceMessageId(for: t)
+            }
+            let sent = await sendViaWhatsAppBridge(jid: jid, message: text, quoteId: quoteId)
             guard sent.ok else { return ok(["ok": false, "error": sent.error]) }
             if t.kind == .mine {
                 let r = TodoService.complete(id)

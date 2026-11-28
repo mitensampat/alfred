@@ -22,6 +22,7 @@ enum TodoEvidence {
         let fromMe: Bool
         let text: String
         let at: Date
+        var id: String = ""
     }
 
     private static let iso = ISO8601DateFormatter()
@@ -46,7 +47,8 @@ enum TodoEvidence {
             guard let text = (r["content"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
                   let ts = r["timestamp"] as? Double else { return nil }
             return Msg(sender: (r["sender_name"] as? String) ?? "", fromMe: (r["is_from_me"] as? Bool) ?? false,
-                       text: text, at: Date(timeIntervalSince1970: ts))
+                       text: WhatsAppSource.namingMentions(text, names: r["mention_names"] as? [String: String]),
+                       at: Date(timeIntervalSince1970: ts), id: (r["id"] as? String) ?? "")
         }.sorted { $0.at < $1.at }
     }
 
@@ -281,6 +283,21 @@ enum TodoEvidence {
     /// The to-do with the messages around its source, for the detail sheet. With evidence, the
     /// window is centred on that message; without it, it is what was being said when the to-do
     /// was made.
+    /// The WhatsApp id of the message a to-do came from, so a reply can quote it. Only when the
+    /// evidence records the moment it was said and exactly that message is still in the bridge's
+    /// history; a guess would quote the wrong line in front of the whole group.
+    static func sourceMessageId(for t: TodoStore.Todo) async -> String? {
+        guard let jid = t.threadId, jid.contains("@"), let at = t.evidenceAt.flatMap({ iso.date(from: $0) }) else { return nil }
+        let near = await threadMessages(jid: jid, since: at.addingTimeInterval(-120), limit: 400)
+        let hits = near.filter { abs($0.at.timeIntervalSince(at)) < 1 && !$0.id.isEmpty }
+        guard !hits.isEmpty else { return nil }
+        if hits.count == 1 { return hits[0].id }
+        // Two messages in the same second: take the one the quote was cut from, or none.
+        let quote = (t.evidence ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let match = hits.filter { !quote.isEmpty && ($0.text.contains(quote) || quote.contains($0.text)) }
+        return match.count == 1 ? match[0].id : nil
+    }
+
     static func context(for t: TodoStore.Todo) async -> [String: Any] {
         var out: [String: Any] = ["todo": t.dict, "messages": [[String: Any]](), "thread": false]
         guard let jid = t.threadId, jid.contains("@") else { return out }
@@ -295,6 +312,14 @@ enum TodoEvidence {
             let before = all[max(0, i - 5)..<i].filter { $0.at >= src.at.addingTimeInterval(-86400) }
             let after = all[(i + 1)..<min(all.count, i + 4)].filter { $0.at <= src.at.addingTimeInterval(6 * 3600) }
             picked = Array(before) + [src] + Array(after); sourceIndex = before.count
+            // A quote saved before mentions had names still reads "@5386006441999". When the
+            // message it was cut from now reads with names, show the quote the same way.
+            if let old = t.evidence, old.range(of: "@[0-9]{6,}", options: .regularExpression) != nil,
+               src.text.range(of: "@[0-9]{6,}", options: .regularExpression) == nil {
+                let fresh = String(src.text.prefix(old.count + 80))
+                TodoStore.shared.update(t.id, ["evidence": fresh], markDirty: false, touch: false)
+                var d = t.dict; d["evidence"] = fresh; out["todo"] = d
+            }
         } else {
             picked = Array(all.filter { $0.at <= anchor.addingTimeInterval(86400) }.suffix(8))
         }

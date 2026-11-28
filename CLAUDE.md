@@ -113,8 +113,12 @@ A separate long-running Go binary (whatsmeow, like the Commit app) that sends AN
 WhatsApp over the network protocol — **no Full Disk Access, no WhatsApp Desktop needed**. It's
 the path off the FDA-based local-DB reader.
 
-- **HTTP API on `127.0.0.1:8790`**: `GET /status`, `GET /qr` + `GET /qr.png`, `POST /send {jid,message}`,
+- **HTTP API on `127.0.0.1:8790`**: `GET /status`, `GET /qr` + `GET /qr.png`, `POST /send {jid,message,quote_id?}`
+  (`quote_id` = a stored message id in that chat; the send becomes a reply quoting it),
   `GET /messages?since=&chat=&limit=`, `GET /contacts`. Data in `~/.alfred/{whatsmeow.db,wa-messages.db}`.
+- **Addressing**: each message carries `mentions`, `quoted_id`, `quoted_sender` (stored from capture onward;
+  older rows have none) and, worked out on read, `mentions_me`, `reply_to_me` and `mention_names`
+  (number → name for every `@<number>` in the text). `go test ./...` in `tools/wa-bridge` covers these.
 - **Build/run**: `./scripts/wa-bridge.sh {build|pair|run|install|status}`. `install` = launchd agent.
 - **CRITICAL launchd gotcha**: the binary must run from a **non-TCC** location. Running from
   `~/Documents/...` hangs the agent in dyld (`open_with_subsystem`) forever. `install` stages a

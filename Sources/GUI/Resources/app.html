@@ -337,7 +337,7 @@ const TOKEN_KEY = 'alfred_auth_token', EXPIRES_KEY = 'alfred_auth_expires';
 const S = {
   tab: 'now', token: null, me: '',
   now: null, todos: null, fronts: null, people: null, groups: null, status: null,
-  filter: 'all', pfilter: 'all', gfilter: 'all', replyDirect: {}, addPerson: false, addPersonName: '', showMore: false, replyId: null,
+  filter: 'all', pfilter: 'all', gfilter: 'all', replyDirect: {}, noQuote: {}, addPerson: false, addPersonName: '', showMore: false, replyId: null,
   q: '', openGroups: {}, showWaiting: false, review: null,
   expanded: {}, ctx: {},   // rows opened in place, and the conversations already fetched (by to-do id)
   sheet: null,           // { kind, id, data }
@@ -526,11 +526,16 @@ function replySwitch(t) {
   return `<button type="button" class="link" onclick="toggleDirect(${ja(t.id)})">${replyDirect(t) ? 'Reply in the group instead' : 'Message ' + esc(firstName(t.person)) + ' directly instead'}</button>`;
 }
 function toggleDirect(id) { S.replyDirect[id] = !S.replyDirect[id]; if (S.sheet && S.sheet.kind === 'todo') renderSheet(); else renderView(); }
-const replyBody = (id, text) => Object.assign({ id, text }, S.replyDirect[id] ? { to: 'direct' } : {});
+const replyBody = (id, text) => Object.assign({ id, text }, S.replyDirect[id] ? { to: 'direct' } : {}, S.noQuote[id] ? { quote: 'false' } : {});
+// In the group a reply quotes the message the to-do came from, unless this is unticked.
+function quoteToggle(t) {
+  if (!t.group_jid || replyDirect(t) || !t.evidence_at) return '';
+  return `<label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:13px;color:var(--quiet);min-height:32px"><input type="checkbox" ${S.noQuote[t.id] ? '' : 'checked'} onchange="S.noQuote[${ja(t.id)}]=!this.checked" style="width:18px;height:18px">Quote the original message</label>`;
+}
 function postCard(t) {
   const why = String(t.why || ''); const meta = why.charAt(0).toUpperCase() + why.slice(1);
   const compose = S.replyId === t.id ? `<div class="compose"><div class="label" style="font-size:12px">${esc(replyTo(t))}</div>
-      <textarea id="reply-${esc(t.id)}" rows="4" aria-label="Reply">${esc(replyDraft(t))}</textarea>
+      <textarea id="reply-${esc(t.id)}" rows="4" aria-label="Reply">${esc(replyDraft(t))}</textarea>${quoteToggle(t)}
       <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><button type="button" class="btn" onclick="sendReply('${esc(t.id)}')">Send</button><button type="button" class="ghost" onclick="S.replyId=null;renderView()">Cancel</button>${replySwitch(t)}</div></div>` : '';
   return `<article class="card press post">
     ${whoLine(t)}
@@ -1302,7 +1307,7 @@ function sheetTodo(s) {
     </div>
     <div id="tdCtx">${ctxBlock(t)}</div>
     ${reply ? `<div class="compose"><label for="tdReply" class="label" style="font-size:12px">${esc(replyTo(t))}</label>
-      <textarea id="tdReply" rows="3">${esc(replyDraft(t))}</textarea>
+      <textarea id="tdReply" rows="3">${esc(replyDraft(t))}</textarea>${quoteToggle(t)}
       <div style="margin-top:6px;display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button type="button" class="btn" onclick="sheetSend(${ja(t.id)})">${waiting ? 'Send nudge' : (t.group_jid && !replyDirect(t) ? 'Send in group and mark done' : 'Send and mark done')}</button>${replySwitch(t)}</div></div>` : ''}
     <div class="sheetfoot">
       ${sug ? `<button type="button" class="btn" onclick="saveTodo(${ja(t.id)},true)">Save and accept</button>`

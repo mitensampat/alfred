@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -27,6 +28,18 @@ type Msg struct {
 	Timestamp  int64  `json:"timestamp"` // unix seconds
 	IsFromMe   bool   `json:"is_from_me"`
 	IsGroup    bool   `json:"is_group"`
+
+	// Who a message is addressed to. Stored as WhatsApp sent them: the JIDs it @-mentions, and
+	// the message it replies to. Rows captured before these columns existed have none.
+	Mentions     []string `json:"mentions,omitempty"`
+	QuotedID     string   `json:"quoted_id,omitempty"`
+	QuotedSender string   `json:"quoted_sender,omitempty"`
+
+	// Worked out when a message is read, never stored: whether it is addressed to the paired
+	// account, and a name for each "@<number>" in the text (WhatsApp sends the number, not the name).
+	MentionsMe   bool              `json:"mentions_me"`
+	ReplyToMe    bool              `json:"reply_to_me"`
+	MentionNames map[string]string `json:"mention_names,omitempty"`
 }
 
 type Contact struct {
@@ -68,6 +81,10 @@ func openStore(dir string) (*Store, error) {
 	if _, err := db.Exec(schema); err != nil {
 		return nil, err
 	}
+	// Added later; a database that already has a column answers "duplicate column", which is fine.
+	for _, col := range []string{"mentions", "quoted_id", "quoted_sender"} {
+		_, _ = db.Exec("ALTER TABLE messages ADD COLUMN " + col + " TEXT NOT NULL DEFAULT ''")
+	}
 	return &Store{db: db}, nil
 }
 
@@ -79,18 +96,54 @@ func (s *Store) SaveMessage(m Msg) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, _ = s.db.Exec(`
-		INSERT INTO messages (id,chat_jid,sender_jid,sender_name,chat_name,content,timestamp,is_from_me,is_group)
-		VALUES (?,?,?,?,?,?,?,?,?)
+		INSERT INTO messages (id,chat_jid,sender_jid,sender_name,chat_name,content,timestamp,is_from_me,is_group,mentions,quoted_id,quoted_sender)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 			chat_name=CASE WHEN excluded.chat_name<>'' THEN excluded.chat_name ELSE chat_name END,
-			sender_name=CASE WHEN excluded.sender_name<>'' THEN excluded.sender_name ELSE sender_name END`,
-		m.ID, m.ChatJID, m.SenderJID, m.SenderName, m.ChatName, m.Content, m.Timestamp, b2i(m.IsFromMe), b2i(m.IsGroup))
+			sender_name=CASE WHEN excluded.sender_name<>'' THEN excluded.sender_name ELSE sender_name END,
+			mentions=CASE WHEN excluded.mentions<>'' THEN excluded.mentions ELSE mentions END,
+			quoted_id=CASE WHEN excluded.quoted_id<>'' THEN excluded.quoted_id ELSE quoted_id END,
+			quoted_sender=CASE WHEN excluded.quoted_sender<>'' THEN excluded.quoted_sender ELSE quoted_sender END`,
+		m.ID, m.ChatJID, m.SenderJID, m.SenderName, m.ChatName, m.Content, m.Timestamp, b2i(m.IsFromMe), b2i(m.IsGroup),
+		strings.Join(m.Mentions, ","), m.QuotedID, m.QuotedSender)
+}
+
+// GetMessage returns one stored message by its WhatsApp id.
+func (s *Store) GetMessage(id string) (Msg, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var m Msg
+	var fromMe, grp int
+	err := s.db.QueryRow(`SELECT id,chat_jid,sender_jid,content,timestamp,is_from_me,is_group FROM messages WHERE id = ?`, id).
+		Scan(&m.ID, &m.ChatJID, &m.SenderJID, &m.Content, &m.Timestamp, &fromMe, &grp)
+	if err != nil {
+		return Msg{}, false
+	}
+	m.IsFromMe, m.IsGroup = fromMe == 1, grp == 1
+	return m, true
+}
+
+// ContactName is the best name on file for one JID, or "".
+func (s *Store) ContactName(jid string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var full, first, push string
+	if err := s.db.QueryRow(`SELECT full_name,first_name,push_name FROM contact_names WHERE jid = ?`, jid).Scan(&full, &first, &push); err != nil {
+		return ""
+	}
+	for _, n := range []string{full, push, first} {
+		if n != "" {
+			return n
+		}
+	}
+	return ""
 }
 
 func (s *Store) GetMessages(since int64, chat string, limit int) []Msg {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	q := `SELECT id,chat_jid,sender_jid,sender_name,chat_name,content,timestamp,is_from_me,is_group
+	q := `SELECT id,chat_jid,sender_jid,sender_name,chat_name,content,timestamp,is_from_me,is_group,
+	             mentions,quoted_id,quoted_sender
 	      FROM messages WHERE timestamp >= ?`
 	args := []any{since}
 	if chat != "" {
@@ -110,12 +163,16 @@ func (s *Store) GetMessages(since int64, chat string, limit int) []Msg {
 	for rows.Next() {
 		var m Msg
 		var fromMe, grp int
+		var mentions string
 		if err := rows.Scan(&m.ID, &m.ChatJID, &m.SenderJID, &m.SenderName, &m.ChatName,
-			&m.Content, &m.Timestamp, &fromMe, &grp); err != nil {
+			&m.Content, &m.Timestamp, &fromMe, &grp, &mentions, &m.QuotedID, &m.QuotedSender); err != nil {
 			continue
 		}
 		m.IsFromMe = fromMe == 1
 		m.IsGroup = grp == 1
+		if mentions != "" {
+			m.Mentions = strings.Split(mentions, ",")
+		}
 		out = append(out, m)
 	}
 	return out

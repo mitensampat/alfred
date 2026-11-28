@@ -314,6 +314,8 @@ struct CommitmentExtractionRequest: Codable {
         let content: String
         let timestamp: Date
         let isFromUser: Bool
+        /// The message @-mentions the user or replies to the user's own message.
+        var addressedToUser: Bool? = nil
     }
 
     struct UserInfo: Codable {

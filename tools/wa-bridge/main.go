@@ -6,7 +6,8 @@
 //	                              "messages":int,"newest_message":unix,"reason":"...",
 //	                              "last_connected":rfc3339,"last_disconnect":rfc3339,"jid":"..."}
 //	GET  /qr                  -> {"code":"..."} current pairing code (empty once paired)
-//	POST /send  {jid,message} -> {"ok":bool,"id":"...","error":"..."}
+//	POST /send  {jid,message,quote_id?} -> {"ok":bool,"id":"...","quoted":bool,"error":"..."}
+//	                              quote_id: a stored message id in that chat; the send becomes a reply to it
 //	POST /repair              -> clears an unusable session and offers a fresh QR
 //	GET  /messages?since=&chat=&limit=  -> [{id,chat_jid,sender_jid,sender_name,chat_name,content,timestamp,is_from_me,is_group}]
 //	GET  /contacts            -> [{jid,full_name,first_name,push_name}]
@@ -35,7 +36,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -402,7 +405,9 @@ func (a *app) handleMessage(e *events.Message) {
 		return // media / voice / calls carry no text — the store stays honest
 	}
 	isGroup := e.Info.Chat.Server == types.GroupServer
+	mentions, quotedID, quotedSender := addressing(e.Message)
 	a.store.SaveMessage(Msg{
+		Mentions: mentions, QuotedID: quotedID, QuotedSender: quotedSender,
 		ID:         e.Info.ID,
 		ChatJID:    e.Info.Chat.String(),
 		SenderJID:  e.Info.Sender.String(),
@@ -446,7 +451,9 @@ func (a *app) handleHistorySync(e *events.HistorySync) {
 			if senderJID == "" {
 				senderJID = chatJID
 			}
+			mentions, quotedID, quotedSender := addressing(wm.GetMessage())
 			a.store.SaveMessage(Msg{
+				Mentions: mentions, QuotedID: quotedID, QuotedSender: quotedSender,
 				ID:         key.GetID(),
 				ChatJID:    chatJID,
 				SenderJID:  senderJID,
@@ -476,6 +483,91 @@ func extractText(m *waProto.Message) string {
 		return e.GetText()
 	}
 	return ""
+}
+
+// addressing reads who a text message is aimed at: the JIDs it @-mentions and the message it
+// replies to. Only extended text carries either; a plain conversation message has neither.
+func addressing(m *waProto.Message) (mentions []string, quotedID, quotedSender string) {
+	ci := m.GetExtendedTextMessage().GetContextInfo()
+	if ci == nil {
+		return nil, "", ""
+	}
+	for _, j := range ci.GetMentionedJID() {
+		if j != "" {
+			mentions = append(mentions, j)
+		}
+	}
+	return mentions, ci.GetStanzaID(), ci.GetParticipant()
+}
+
+// jidUser is the part of a JID that identifies the account: "123:4@lid" and "123@lid" are the
+// same person on two devices.
+func jidUser(j string) string {
+	if i := strings.IndexByte(j, '@'); i >= 0 {
+		j = j[:i]
+	}
+	if i := strings.IndexByte(j, ':'); i >= 0 {
+		j = j[:i]
+	}
+	return j
+}
+
+var mentionRe = regexp.MustCompile(`@(\d{6,20})`)
+
+// annotate fills in what a reader needs and the wire does not say outright: whether each
+// message is addressed to the paired account, and a name for every "@<number>" in its text.
+func (a *app) annotate(msgs []Msg) []Msg {
+	mine := map[string]bool{}
+	if c := a.client(); c != nil && c.Store != nil {
+		if c.Store.ID != nil {
+			mine[c.Store.ID.User] = true
+		}
+		if !c.Store.LID.IsEmpty() {
+			mine[c.Store.LID.User] = true
+		}
+	}
+	names := map[string]string{} // number -> name, looked up once per request
+	nameOf := func(num string) string {
+		if n, ok := names[num]; ok {
+			return n
+		}
+		n := a.store.ContactName(num + "@lid")
+		if n == "" {
+			n = a.store.ContactName(num + "@s.whatsapp.net")
+		}
+		names[num] = n
+		return n
+	}
+	for i := range msgs {
+		m := &msgs[i]
+		for _, j := range m.Mentions {
+			if mine[jidUser(j)] {
+				m.MentionsMe = true
+			}
+		}
+		if m.QuotedID != "" && !m.IsFromMe {
+			if mine[jidUser(m.QuotedSender)] {
+				m.ReplyToMe = true
+			} else if q, ok := a.store.GetMessage(m.QuotedID); ok && q.IsFromMe {
+				m.ReplyToMe = true
+			}
+		}
+		for _, hit := range mentionRe.FindAllStringSubmatch(m.Content, -1) {
+			num := hit[1]
+			// A mention of the paired account in text counts even on rows captured before
+			// mentions were stored.
+			if mine[num] {
+				m.MentionsMe = m.MentionsMe || !m.IsFromMe
+			}
+			if n := nameOf(num); n != "" {
+				if m.MentionNames == nil {
+					m.MentionNames = map[string]string{}
+				}
+				m.MentionNames[num] = n
+			}
+		}
+	}
+	return msgs
 }
 
 // chatName resolves a display name for a chat: group name for groups, else the best contact
@@ -692,6 +784,7 @@ func (a *app) handleSend(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		JID     string `json:"jid"`
 		Message string `json:"message"`
+		QuoteID string `json:"quote_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.JID == "" || body.Message == "" {
 		writeJSON(w, map[string]any{"ok": false, "error": "jid and message required"})
@@ -709,12 +802,36 @@ func (a *app) handleSend(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"ok": false, "error": "not paired — run wa-bridge and scan the QR"})
 		return
 	}
-	resp, err := c.SendMessage(r.Context(), jid, &waProto.Message{Conversation: proto.String(body.Message)})
+	out := &waProto.Message{Conversation: proto.String(body.Message)}
+	quoted := false
+	// A reply quotes a message this bridge has stored, in the same chat. If it cannot be found
+	// the text still goes out, unquoted, and the response says so.
+	if body.QuoteID != "" {
+		if q, ok := a.store.GetMessage(body.QuoteID); ok && q.ChatJID == jid.String() {
+			participant := q.SenderJID
+			if pj, perr := types.ParseJID(q.SenderJID); perr == nil {
+				participant = pj.ToNonAD().String()
+			}
+			if q.IsFromMe && c.Store.ID != nil {
+				participant = c.Store.ID.ToNonAD().String()
+			}
+			out = &waProto.Message{ExtendedTextMessage: &waProto.ExtendedTextMessage{
+				Text: proto.String(body.Message),
+				ContextInfo: &waProto.ContextInfo{
+					StanzaID:      proto.String(q.ID),
+					Participant:   proto.String(participant),
+					QuotedMessage: &waProto.Message{Conversation: proto.String(q.Content)},
+				},
+			}}
+			quoted = true
+		}
+	}
+	resp, err := c.SendMessage(r.Context(), jid, out)
 	if err != nil {
 		writeJSON(w, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	writeJSON(w, map[string]any{"ok": true, "id": resp.ID})
+	writeJSON(w, map[string]any{"ok": true, "id": resp.ID, "quoted": quoted})
 }
 
 func (a *app) handleMessages(w http.ResponseWriter, r *http.Request) {
@@ -729,7 +846,7 @@ func (a *app) handleMessages(w http.ResponseWriter, r *http.Request) {
 			limit = n
 		}
 	}
-	writeJSON(w, a.store.GetMessages(since, q.Get("chat"), limit))
+	writeJSON(w, a.annotate(a.store.GetMessages(since, q.Get("chat"), limit)))
 }
 
 func (a *app) handleContacts(w http.ResponseWriter, r *http.Request) {

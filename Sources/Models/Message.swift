@@ -33,6 +33,9 @@ struct Message: Codable, Identifiable {
     let chatId: String
     let isRead: Bool
     let hasAttachment: Bool
+    /// The message @-mentions the user or replies to something the user said. Known only where the
+    /// source records it (the WhatsApp bridge); nil means unknown, not "no".
+    var addressedToMe: Bool? = nil
 
     var needsResponse: Bool {
         direction == .incoming && !isRead

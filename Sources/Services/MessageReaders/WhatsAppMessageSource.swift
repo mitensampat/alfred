@@ -17,6 +17,18 @@ protocol WhatsAppMessageSource: AnyObject {
 /// reachable AND paired, otherwise falls back to the local DB — so pairing the bridge takes
 /// over seamlessly and an unpaired/absent bridge never breaks reading.
 enum WhatsAppSource {
+    /// WhatsApp sends an @-mention as the person's number ("@5386006441999"). Put the name back
+    /// where the bridge knows it; a number it cannot name is left as it came.
+    static func namingMentions(_ text: String, names: [String: String]?) -> String {
+        guard let names = names, !names.isEmpty, text.contains("@") else { return text }
+        var out = text
+        // Longest first, so one number that is a prefix of another is not replaced inside it.
+        for (num, name) in names.sorted(by: { $0.key.count > $1.key.count }) where !name.isEmpty {
+            out = out.replacingOccurrences(of: "@" + num, with: "@" + name)
+        }
+        return out
+    }
+
     private static var _bridgeUsable = false
     private static var _lastCheck = Date.distantPast
     private static let lock = NSLock()
@@ -96,6 +108,9 @@ final class WhatsAppBridgeReader: WhatsAppMessageSource {
         let id, chat_jid, sender_jid, sender_name, chat_name, content: String
         let timestamp: Int64
         let is_from_me, is_group: Bool
+        // Addressing, from bridges new enough to send it.
+        let mentions_me, reply_to_me: Bool?
+        let mention_names: [String: String]?
     }
     private struct BridgeContact: Decodable {
         let jid, full_name, first_name, push_name: String
@@ -134,12 +149,14 @@ final class WhatsAppBridgeReader: WhatsAppMessageSource {
                 sender: b.is_from_me ? "me" : (b.sender_jid.isEmpty ? b.chat_jid : b.sender_jid),
                 senderName: b.is_from_me ? nil : (b.sender_name.isEmpty ? nil : b.sender_name),
                 recipient: b.is_from_me ? b.chat_jid : "me",
-                content: b.content,
+                content: WhatsAppSource.namingMentions(b.content, names: b.mention_names),
                 timestamp: Date(timeIntervalSince1970: TimeInterval(b.timestamp)),
                 direction: b.is_from_me ? .outgoing : .incoming,
                 chatId: b.chat_jid,
                 isRead: true,
-                hasAttachment: false
+                hasAttachment: false,
+                addressedToMe: (b.mentions_me == nil && b.reply_to_me == nil) ? nil
+                    : ((b.mentions_me ?? false) || (b.reply_to_me ?? false))
             )
         }
     }

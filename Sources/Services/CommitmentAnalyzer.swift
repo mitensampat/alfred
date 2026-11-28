@@ -47,7 +47,8 @@ class CommitmentAnalyzer {
                 senderName: message.senderName,  // Pass the actual sender name for group chats
                 content: message.content,
                 timestamp: message.timestamp,
-                isFromUser: message.direction == .outgoing
+                isFromUser: message.direction == .outgoing,
+                addressedToUser: message.addressedToMe
             )
         }
 
@@ -227,8 +228,12 @@ class CommitmentAnalyzer {
                 sender = isRawId(rawName) ? "Unknown participant" : rawName
             }
             let timestamp = ISO8601DateFormatter().string(from: message.timestamp)
-            return "[\(timestamp)] \(sender): \(message.content)"
+            // WhatsApp's own record that this line is aimed at the user: an @-mention of them, or
+            // a reply to something they said. Far more reliable than finding their name in the text.
+            let toUser = (!message.isFromUser && message.addressedToUser == true) ? " (to \(request.userInfo.name))" : ""
+            return "[\(timestamp)] \(sender)\(toUser): \(message.content)"
         }.joined(separator: "\n")
+        let anyAddressed = request.messages.contains { !$0.isFromUser && $0.addressedToUser == true }
 
         // Calculate user participation stats
         let totalMessages = request.messages.count
@@ -242,7 +247,7 @@ class CommitmentAnalyzer {
         let userMentioned = request.messages.filter { !$0.isFromUser }.contains { msg in
             msg.content.localizedCaseInsensitiveContains(userName) ||
             msg.content.localizedCaseInsensitiveContains(userFirstName)
-        }
+        } || anyAddressed
 
         // Determine participation level
         let participationLevel: String
@@ -287,6 +292,7 @@ class CommitmentAnalyzer {
         User name: \(userName)
         Participation level: \(participationLevel)
         User was directly mentioned by others: \(userMentioned ? "Yes" : "No")
+        \(anyAddressed ? "A line marked \"(to \(userName))\" @-mentions the user or replies to the user's own message. Treat it as addressed to the user by name: a request in it is asked of the user, and a promise in it is made to the user." : "")
 
         \(participationGuidance)
         """
