@@ -373,11 +373,11 @@ class SetupStatusService {
             "ai": [
                 "anthropic_api_key": "",
                 // The model a brand-new install starts on, so it has to be one the API still
-                // serves: claude-sonnet-4-20250514 was retired on 15 June 2026, which left a
-                // fresh Alfred failing every Claude call with nothing in the UI to explain why.
-                // This is the model the rest of the codebase is actually tuned and verified
-                // against; moving new installs to a newer Sonnet is a separate, testable change.
-                "model": "claude-sonnet-4-5-20250929",
+                // serves: a retired default leaves a fresh Alfred failing every Claude call
+                // with nothing in the UI to explain why (Sonnet 4 went on 15 June 2026,
+                // Sonnet 4.5 on 30 November 2026). Sonnet 5.5 thinks by default; ClaudeWire
+                // turns that off so the existing prompts and token caps still hold.
+                "model": "claude-sonnet-5-5",
                 "message_analysis_model": "claude-haiku-4-5-20251001"
             ],
             "messaging": [

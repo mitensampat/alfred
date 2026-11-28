@@ -602,7 +602,7 @@ class HTTPServer {
         """
 
         let body: [String: Any] = [
-            "model": "claude-3-haiku-20240307",  // Use Haiku for fast, cheap nudge generation
+            "model": "claude-haiku-4-5-20251001",  // Use Haiku for fast, cheap nudge generation
             "max_tokens": 200,
             "messages": [
                 ["role": "user", "content": prompt]

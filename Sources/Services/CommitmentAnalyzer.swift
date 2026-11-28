@@ -156,7 +156,7 @@ class CommitmentAnalyzer {
         // Build prompt with historical context
         let prompt = buildExtractionPrompt(request, platform: platform, threadId: threadId)
 
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "model": model,
             "max_tokens": 4096,
             "messages": [
@@ -167,6 +167,7 @@ class CommitmentAnalyzer {
             ]
         ]
 
+        ClaudeWire.tune(&body, model: model)
         urlRequest.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (data, response) = try await URLSession.shared.data(for: urlRequest)
@@ -183,8 +184,7 @@ class CommitmentAnalyzer {
         // Parse Claude response
         let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         guard let content = json?["content"] as? [[String: Any]],
-              let firstContent = content.first,
-              let text = firstContent["text"] as? String else {
+              let text = ClaudeWire.text(from: content) else {
             throw CommitmentAnalyzerError.invalidResponse
         }
 
@@ -658,7 +658,7 @@ class CommitmentAnalyzer {
             threadName: threadName
         )
 
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "model": model,
             "max_tokens": 2048,
             "messages": [
@@ -669,6 +669,7 @@ class CommitmentAnalyzer {
             ]
         ]
 
+        ClaudeWire.tune(&body, model: model)
         urlRequest.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (data, response) = try await URLSession.shared.data(for: urlRequest)
@@ -685,8 +686,7 @@ class CommitmentAnalyzer {
         // Parse Claude response
         let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         guard let content = json?["content"] as? [[String: Any]],
-              let firstContent = content.first,
-              let text = firstContent["text"] as? String else {
+              let text = ClaudeWire.text(from: content) else {
             throw CommitmentAnalyzerError.invalidResponse
         }
 

@@ -557,6 +557,7 @@ class ClaudeAIService {
             body["system"] = [["type": "text", "text": system, "cache_control": ["type": "ephemeral"]]]
         }
 
+        ClaudeWire.tune(&body, model: useModel ?? model)
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (bytes, response) = try await URLSession.shared.bytes(for: request)
@@ -657,6 +658,7 @@ class ClaudeAIService {
             body["system"] = [["type": "text", "text": system, "cache_control": ["type": "ephemeral"]]]
         }
 
+        ClaudeWire.tune(&body, model: useModel ?? model)
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (bytes, response) = try await URLSession.shared.bytes(for: request)
@@ -759,6 +761,7 @@ class ClaudeAIService {
             body["output_config"] = ["format": ["type": "json_schema", "schema": outputSchema]]
         }
 
+        ClaudeWire.tune(&body, model: useModel ?? model)
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -790,7 +793,8 @@ class ClaudeAIService {
             throw AIError.invalidResponse
         }
 
-        return apiResponse.content.first?.text ?? ""
+        // Read by block type: a reply can open with a thinking block, which carries no text.
+        return apiResponse.content.filter { ($0.type ?? "text") == "text" }.compactMap { $0.text }.joined()
     }
 
     private func parseMessageAnalysis(_ response: String) throws -> MessageAnalysis {
@@ -1019,7 +1023,8 @@ private struct ClaudeResponse: Codable {
     }
 
     struct Content: Codable {
-        let text: String
+        let type: String?
+        let text: String?
     }
 }
 

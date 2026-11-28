@@ -394,13 +394,14 @@ class ResearchLoop {
         request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         request.timeoutInterval = 120
 
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "model": model,
             "max_tokens": maxTokens,
             "messages": [
                 ["role": "user", "content": prompt]
             ]
         ]
+        ClaudeWire.tune(&body, model: model)
 
         do {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -416,14 +417,17 @@ class ResearchLoop {
 
             // Decode same ClaudeResponse structure
             struct APIContent: Codable {
-                let text: String
+                let type: String?
+                let text: String?
             }
             struct APIResponse: Codable {
                 let content: [APIContent]
             }
 
             let apiResponse = try JSONDecoder().decode(APIResponse.self, from: data)
-            return apiResponse.content.first?.text
+            // Read by block type: a reply can open with a thinking block, which carries no text.
+            let parts = apiResponse.content.filter { ($0.type ?? "text") == "text" }.compactMap { $0.text }
+            return parts.isEmpty ? nil : parts.joined()
         } catch {
             print("[Research] Claude request error: \(error)")
             return nil
