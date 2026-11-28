@@ -84,6 +84,48 @@ enum ThemeIdentity {
         return (aliases, names)
     }
 
+    // MARK: - Merged-away workspaces
+
+    /// Dismissed workspace → the open workspace it was merged into, following chains.
+    ///
+    /// For READING only. A merge dismisses the loser and moves its beliefs and decisions, but
+    /// the reflections often stay filed under the loser's name (see `reconcile()` on why they
+    /// are not moved here). A surface that hides dismissed workspaces would then hide that
+    /// activity altogether; this says which live workspace to show it under instead. Nothing
+    /// is rewritten, so a merge that turns out wrong can still be undone cleanly.
+    ///
+    /// A merge is recorded by the winner's NAME. Several facets can carry one name — a renamed
+    /// survivor and the duplicate that grew under its new name — so the winner is the facet
+    /// with that name that is not the loser itself, an open one for preference.
+    static func mergedInto() -> [String: String] {
+        let store = SelfModelStore.shared
+        let facets = store.themeFacetNames()
+        let byId = Dictionary(facets.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var idsByName: [String: [String]] = [:]
+        for f in facets {
+            idsByName[key(f.raw), default: []].append(f.id)
+            if let u = f.user, key(u) != key(f.raw) { idsByName[key(u), default: []].append(f.id) }
+        }
+        func isOpen(_ id: String) -> Bool {
+            let v = byId[id]?.verdict
+            return byId[id] != nil && v != "dismissed" && v != "done"
+        }
+        var direct: [String: String] = [:]
+        for r in store.mergeRecords() {
+            let candidates = (idsByName[key(r.winnerName)] ?? []).filter { $0 != r.loser }
+            guard let winner = candidates.first(where: isOpen) ?? candidates.first else { continue }
+            direct[r.loser] = winner            // a later merge of the same facet overrides
+        }
+        var out: [String: String] = [:]
+        for f in facets where f.verdict == "dismissed" {
+            var cur = f.id
+            var seen: Set<String> = [cur]
+            while !isOpen(cur), let next = direct[cur], !seen.contains(next) { seen.insert(next); cur = next }
+            if cur != f.id, isOpen(cur) { out[f.id] = cur }
+        }
+        return out
+    }
+
     // MARK: - Reconcile
 
     struct Report { var aliases = 0, renamed = 0, folded = 0 }

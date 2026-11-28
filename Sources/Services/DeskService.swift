@@ -271,13 +271,18 @@ enum DeskService {
         // files under the dominant name); each resolves to the same id, so their activity is
         // combined here instead of showing twice or, worse, missing the promoted facet entirely.
         let canon = SelfModelSynthesizer.canonicalThemeMap()
+        let mergedInto = ThemeIdentity.mergedInto()
         let tempRank: [String: Int] = ["hot": 3, "warming": 2, "cooling": 1, "resolved": 0]
         var order: [String] = []
         var byWorkspace: [String: [String: Any]] = [:]
         for row in ReflectionStore.shared.getThemesWithState(days: 60, limit: 200) {
             let raw = (row["theme"] as? String) ?? ""
             guard !raw.isEmpty else { continue }
-            let id = ThemeIdentity.id(for: raw, canon: canon)
+            // A workspace that was merged away still collects reflections under its old name.
+            // It is not a front itself, but that activity is real: count it on the workspace
+            // it was merged into.
+            let own = ThemeIdentity.id(for: raw, canon: canon)
+            let id = mergedInto[own] ?? own
             guard promoted.contains(id) && !doneIds.contains(id) else { continue }
             guard var cur = byWorkspace[id] else {
                 order.append(id)

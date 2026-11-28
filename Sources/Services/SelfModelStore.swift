@@ -903,6 +903,29 @@ class SelfModelStore {
         return out
     }
 
+    /// Every merge on record, oldest first: the facet that was merged away and the NAME of the
+    /// workspace it went into (a merge is recorded by the winner's name, not its id). Both the
+    /// automatic pass ('converge') and a merge the user accepted on the Model page ('merge').
+    func mergeRecords() -> [(loser: String, winnerName: String)] {
+        dbLock.lock()
+        defer { dbLock.unlock() }
+        guard let db = db else { return [] }
+        var out: [(loser: String, winnerName: String)] = []
+        var stmt: OpaquePointer?
+        let sql = "SELECT facet_id, detail FROM model_feedback WHERE kind IN ('converge', 'merge') ORDER BY ts"
+        if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                guard let loser = columnText(stmt, 0), let detail = columnText(stmt, 1) else { continue }
+                let parts = detail.components(separatedBy: " → ")
+                guard parts.count == 2 else { continue }
+                let winner = parts[1].trimmingCharacters(in: .whitespacesAndNewlines)
+                if !winner.isEmpty { out.append((loser, winner)) }
+            }
+        }
+        sqlite3_finalize(stmt)
+        return out
+    }
+
     func themeAliases() -> [(key: String, name: String, themeId: String, source: String)] {
         dbLock.lock()
         defer { dbLock.unlock() }
