@@ -250,8 +250,12 @@ enum DeskService {
         let store = SelfModelStore.shared
         let promoted = SelfModelService.promotedThemeIds(store: store)
         let facets = store.getFacets(kind: "theme")
+        // Done and dismissed workspaces are not fronts. Dismissed covers both a workspace the
+        // user removed and one convergence merged away; a dismissed facet keeps its stored
+        // frequency and still gathers reflections under its old name, so without this it goes
+        // on qualifying as a front long after it left the Model page.
         let doneIds = Set(facets
-            .filter { ($0["user_verdict"] as? String) == "done" }
+            .filter { ["done", "dismissed"].contains(($0["user_verdict"] as? String) ?? "") }
             .compactMap { $0["id"] as? String })
         // metadata by theme id, for owner/stage overrides.
         var metaById: [String: [String: String]] = [:]
