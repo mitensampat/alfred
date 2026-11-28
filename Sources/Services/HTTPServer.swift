@@ -340,6 +340,19 @@ class HTTPServer {
                 }
             }
 
+            // The web-app icons: the manifest, the home-screen link and every push notification
+            // name them, and a browser fetches them with no session.
+            if Self.publicIcons.contains(request.path),
+               let png = HotReloadManager.shared.getWebData(String(request.path.dropFirst())) {
+                let response = HTTPResponse(
+                    statusCode: 200,
+                    headers: ["Content-Type": "image/png", "Cache-Control": "public, max-age=86400"],
+                    data: png
+                )
+                try await client.send(response)
+                return
+            }
+
             // Allow auth endpoints without authentication (they validate passcode internally)
             if request.path == "/api/auth/login" || request.path == "/api/auth/logout" || request.path == "/api/auth/validate" {
                 let response = await routeAuth(request)
@@ -656,6 +669,7 @@ class HTTPServer {
 
     /// HTML pages served without a session (each logs in itself).
     static let publicPages: Set<String> = ["/app.html", "/app", "/setup.html"]
+    static let publicIcons: Set<String> = ["/icon-180.png", "/icon-192.png", "/icon-512.png"]
 
     private func route(_ request: HTTPRequest) async -> HTTPResponse {
         if request.path.hasPrefix("/api/v2/") { return await routeRewire(request) }
@@ -9443,6 +9457,13 @@ struct HTTPResponse {
         self.statusCode = statusCode
         self.headers = headers
         self.body = htmlBody.data(using: .utf8)
+    }
+
+    /// Bytes as they are: an image, or anything else that is not text.
+    init(statusCode: Int, headers: [String: String] = [:], data: Data) {
+        self.statusCode = statusCode
+        self.headers = headers
+        self.body = data
     }
 }
 

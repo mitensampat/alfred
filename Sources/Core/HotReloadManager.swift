@@ -124,6 +124,12 @@ class HotReloadManager {
         return nil
     }
 
+    /// A web file as bytes (the icons), from the same two places in the same order.
+    func getWebData(_ filename: String) -> Data? {
+        if let data = try? Data(contentsOf: webDir.appendingPathComponent(filename)) { return data }
+        return try? Data(contentsOf: sourceWebDir.appendingPathComponent(filename))
+    }
+
     /// Get the primary web UI (app.html)
     func getMainWebUI() -> String? {
         return getWebFile("app.html")

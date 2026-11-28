@@ -35,7 +35,7 @@ fi
 #    The app serves app.html; home.html is gone. HotReloadManager reads
 #    ~/.config/alfred/web/ FIRST, so a copy left there wins for ever and pins the
 #    UI to whatever version was installed first — never put app.html there.
-for page in app.html setup.html sw.js manifest.json; do
+for page in app.html setup.html sw.js manifest.json icon-180.png icon-192.png icon-512.png; do
     cp "Sources/GUI/Resources/$page" /Applications/Alfred.app/Contents/Resources/
 done
 
