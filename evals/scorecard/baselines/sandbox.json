@@ -335,11 +335,11 @@
     },
     "connectors.themes": {
       "band": 0,
-      "value": 60
+      "value": 51
     },
     "desk.fronts": {
       "band": 0,
-      "value": 14
+      "value": 4
     },
     "desk.queue": {
       "band": 0,
@@ -415,6 +415,6 @@
     }
   },
   "overall": 93.4,
-  "saved_at": "2026-11-14T04:40:57Z",
-  "version": "6.1.1"
+  "saved_at": "2026-11-28T08:00:42Z",
+  "version": "6.1.2"
 }
