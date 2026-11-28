@@ -16,7 +16,7 @@ It is **step 7 of the Golden Path**, between verifying your change and merging. 
 checklist proves the thing you changed works; this is the only step that says anything about the
 fifteen features you did not touch.
 
-A full run is **73 checks across 16 features in about five seconds**, with no model calls and no
+A full run is **75 checks across 16 features in about five seconds**, with no model calls and no
 API cost. Exit status is `0` clean, `1` a regression or metric drift, `2` a check itself broke.
 
 ## What a Tier 1 check is
@@ -56,7 +56,7 @@ Runs the same build three times and records the spread. Whatever moves between i
 noise by definition, and that spread becomes the tolerance; a check whose violation count moves
 is reported as unusable rather than quietly tolerated.
 
-**In the sandbox the measured spread is zero** — all 28 metrics, all 73 checks, across three runs.
+**In the sandbox the measured spread is zero** — all 28 metrics, all 75 checks, across three runs.
 That is the useful outcome: the band is 1 instead of the 25% a check declared in code, so three
 new claims appearing with no invariant broken is caught instead of absorbed.
 

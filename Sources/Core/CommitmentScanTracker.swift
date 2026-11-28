@@ -222,6 +222,21 @@ class CommitmentScanTracker {
     }
 
     /// Get all threads that need scanning (not scanned recently or never scanned)
+    /// Thread id → the name it was last scanned under (a group's title, or a person's name).
+    func threadNames() -> [String: String] {
+        dbLock.lock()
+        defer { dbLock.unlock() }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT thread_id, thread_name FROM thread_scan_history WHERE thread_name IS NOT NULL", -1, &stmt, nil) == SQLITE_OK else { return [:] }
+        defer { sqlite3_finalize(stmt) }
+        var out: [String: String] = [:]
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let id = sqlite3_column_text(stmt, 0), let name = sqlite3_column_text(stmt, 1) else { continue }
+            out[String(cString: id)] = String(cString: name)
+        }
+        return out
+    }
+
     func getThreadsNeedingScan(maxAge: TimeInterval = 3600) -> [String] {
         dbLock.lock()
         defer { dbLock.unlock() }

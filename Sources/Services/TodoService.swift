@@ -45,17 +45,32 @@ enum TodoService {
     static func reconcileCommitments() {
         let store = TodoStore.shared
         let firstRun = store.meta("commitments_imported") == nil
+        // A group is a place, not a person: its commitments come in with the group as the thread
+        // and a person only when the promise is with someone in particular (GroupService). A muted
+        // group suggests nothing.
+        let muted = GroupService.muted()
         let open = CommitmentScanTracker.shared.getAllOpenCommitments()
-            .filter { !DeskService.isGroupThread($0.threadId) && DeskService.isQualityCommitment($0.title) }
+            .filter { DeskService.isQualityCommitment($0.title) && !muted.contains($0.threadId) }
         let fronts = FrontService.activeThemes()
         for c in open {
             let mine = c.type == "I Owe"
-            let person = c.counterparty.trimmingCharacters(in: .whitespaces).trimmedNonEmpty
-            let status: TodoStore.Status = mine ? (firstRun ? .open : .suggested) : .open
+            let inGroup = DeskService.isGroupThread(c.threadId)
+            let person = inGroup ? GroupService.person(counterparty: c.counterparty, groupJid: c.threadId)
+                                 : c.counterparty.trimmingCharacters(in: .whitespaces).trimmedNonEmpty
+            // What you said you would do in a group always waits in the tray first, even on the
+            // very first import: nobody has been working from these.
+            let status: TodoStore.Status = mine ? ((firstRun && !inGroup) ? .open : .suggested) : .open
             let platform = c.threadId.contains("@") ? "WhatsApp" : "a thread"
+            let note = inGroup ? "From the \(GroupService.name(of: c.threadId)) group"
+                               : person.map { "From \(platform) with \($0.split(separator: " ").first.map(String.init) ?? $0)" }
             let r = suggest(title: c.title, person: person, source: "commitment", sourceRef: c.hash,
-                    sourceNote: person.map { "From \(platform) with \($0.split(separator: " ").first.map(String.init) ?? $0)" },
+                    sourceNote: note,
                     threadId: c.threadId, confidence: c.confidence, status: status, kind: mine ? .mine : .waiting, fronts: fronts)
+            // A group promise is as old as the day it was made, not the day Alfred started listing
+            // groups: without this the whole backlog would arrive looking like it was said today.
+            if r.created, inGroup, let at = CommitmentScanTracker.parseStoredTimestamp(c.extractedAt) {
+                store.update(r.id, ["created_at": ISO8601DateFormatter().string(from: at)], markDirty: false, touch: false)
+            }
             // A new to-do arrives with the words it came from.
             if r.created, let ev = CommitmentScanTracker.shared.evidence(hash: c.hash) {
                 store.update(r.id, ["evidence": ev.quote, "evidence_by": ev.saidBy ?? NSNull(), "evidence_at": ev.saidAt ?? NSNull(),
@@ -129,6 +144,9 @@ enum TodoService {
             store.appendHistory(t.id, ["at": TodoStore.nowISO(), "event": "person and direction read from the title", "was": t.title])
             parsed += 1
         }
+        // Once names are out of the titles, some of those "people" turn out to be groups. Move
+        // them before merging, so a moved item can meet the copy the tracker made of it.
+        GroupService.rehome()
         var groups: [String: [TodoStore.Todo]] = [:]
         for t in store.all(where: live, order: "created_at ASC") {
             groups[t.kind.rawValue + "|" + TodoStore.dedupeKey(title: t.title, person: t.person), default: []].append(t)
@@ -344,10 +362,11 @@ enum TodoService {
             else if let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date()),
                     d == TodoStore.dayFormatter.string(from: tomorrow) { s += 20; if why == nil { why = "due tomorrow" } }
         }
-        if t.person != nil && age >= 7 {
+        let someoneWaits = t.person != nil || GroupService.isGroup(t)
+        if someoneWaits && age >= 7 {
             s += 30 + Double(min(age, 30))
             if why == nil { why = "waiting \(age) days"; urgent = true }
-        } else if t.person != nil {
+        } else if someoneWaits {
             s += Double(age) * 2
             if why == nil { why = age == 0 ? "asked today" : "waiting \(age) day\(age == 1 ? "" : "s")" }
         }
@@ -357,13 +376,15 @@ enum TodoService {
     }
 
     static func card(_ t: TodoStore.Todo, ctx: Context) -> [String: Any] {
-        var d = t.dict
+        var d = GroupService.decorate(t.dict, t)
         let sc = score(t, ctx: ctx)
         d["score"] = sc.score
         d["why"] = sc.why
         d["urgent"] = sc.urgent
         d["bucket"] = bucket(t)
-        d["action"] = t.source == "front_decision" ? "decide" : ((t.person != nil && t.threadId != nil) ? "reply" : "done")
+        // A group to-do is answered where it was said, whether or not it names a person.
+        d["action"] = t.source == "front_decision" ? "decide"
+            : (((t.person != nil || GroupService.isGroup(t)) && t.threadId != nil) ? "reply" : "done")
         d["age_days"] = ageDays(t.createdAt)
         return d
     }
@@ -469,9 +490,9 @@ enum TodoService {
         return [
             "suggested": TodoStore.shared.suggestions()
                 .sorted { TodoLearning.acceptance(source: $0.source, person: $0.person) > TodoLearning.acceptance(source: $1.source, person: $1.person) }
-                .map { $0.dict },
+                .map { GroupService.decorate($0.dict, $0) },
             "hidden": TodoStore.shared.hidden().map { t -> [String: Any] in
-                var d = t.dict; d["hidden_reason"] = TodoStore.shared.hiddenReason(t.id) ?? ""; return d },
+                var d = GroupService.decorate(t.dict, t); d["hidden_reason"] = TodoStore.shared.hiddenReason(t.id) ?? ""; return d },
             "learning": TodoLearning.summary(),
             "today": section("today"),
             "upcoming": section("upcoming"),
@@ -479,7 +500,7 @@ enum TodoService {
             // What others owe you. Never ranked with your own work; listed so it stays in sight.
             "waiting": TodoStore.shared.waiting().filter(pass)
                 .sorted { ($0.due ?? "9") == ($1.due ?? "9") ? $0.createdAt < $1.createdAt : ($0.due ?? "9") < ($1.due ?? "9") }
-                .map { t -> [String: Any] in var d = t.dict; d["age_days"] = ageDays(t.createdAt); d["bucket"] = "waiting"; return d },
+                .map { t -> [String: Any] in var d = GroupService.decorate(t.dict, t); d["age_days"] = ageDays(t.createdAt); d["bucket"] = "waiting"; return d },
             "chips": [["key": "all", "label": "All"]] + frontChips + topPeople,
             "filter": f
         ]
@@ -508,8 +529,11 @@ enum TodoService {
             if display[k] == nil { display[k] = trimmed }
             return k
         }
-        for t in TodoStore.shared.openMine() { if let p = t.person { mineBy[key(p), default: []].append(t) } }
-        for t in TodoStore.shared.waiting() { if let p = t.person { waitBy[key(p), default: []].append(t) } }
+        // People are individuals with a direct line to you. What is open with them inside a group
+        // belongs to the group (the Groups tab); here it is only counted, so nothing shows twice.
+        for t in TodoStore.shared.openMine() where !GroupService.isGroup(t) { if let p = t.person { mineBy[key(p), default: []].append(t) } }
+        for t in TodoStore.shared.waiting() where !GroupService.isGroup(t) { if let p = t.person { waitBy[key(p), default: []].append(t) } }
+        let inGroups = GroupService.countsByPerson()
 
         var lastSeen: [String: Int] = [:]
         for th in ContactLearner.shared.getAllThreads() where !th.isGroup {
@@ -535,6 +559,7 @@ enum TodoService {
                     "more": max(0, items.count - 1),
                     "silent_days": silent as Any? ?? NSNull(),
                     "quiet": (silent ?? 0) >= 21 && anythingOpen,
+                    "in_groups": inGroups[k] ?? 0,
                     "pinned": pinKeys.contains(k)]
         }
 
@@ -564,8 +589,8 @@ enum TodoService {
             return p == key || p.split(separator: " ").first.map(String.init) == first && key.split(separator: " ").count == 1
         }
         let ctx = context(schedules: schedules)
-        let owe = TodoStore.shared.openMine().filter(match).map { card($0, ctx: ctx) }
-        let wait = TodoStore.shared.waiting().filter(match).map { t -> [String: Any] in
+        let owe = TodoStore.shared.openMine().filter { match($0) && !GroupService.isGroup($0) }.map { card($0, ctx: ctx) }
+        let wait = TodoStore.shared.waiting().filter { match($0) && !GroupService.isGroup($0) }.map { t -> [String: Any] in
             var d = t.dict; d["age_days"] = ageDays(t.createdAt); return d
         }
         var frontIds = Set<String>()
@@ -587,6 +612,7 @@ enum TodoService {
         if let s = stats, s.completedTasks >= 5 { reliability = Int(((1 - s.overdueRate) * 100).rounded()) }
         return ["name": name, "initials": initials(name), "owe": owe, "waiting": wait,
                 "fronts": fronts, "next_meeting": next as Any? ?? NSNull(), "on_time_pct": reliability,
+                "in_groups": GroupService.groups(for: match),
                 "pinned": PinnedPeopleStore.shared.isPinned(name)]
     }
 

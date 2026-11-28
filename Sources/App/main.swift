@@ -3628,8 +3628,12 @@ class Scheduler {
                 }
             }
 
+            // What you owe in groups rides along: a promise made in a group has no due date to
+            // trip the checks above, and that is exactly how those were being forgotten.
+            let groupLine = GroupService.reminderLine()
+
             // Send push notification if there are reminders
-            if overdueCount > 0 || dueSoonCount > 0 {
+            if overdueCount > 0 || dueSoonCount > 0 || groupLine != nil {
                 var message = ""
                 if overdueCount > 0 {
                     message += "⚠️ \(overdueCount) overdue"
@@ -3643,6 +3647,10 @@ class Scheduler {
                     if dueSoonCount <= 2 {
                         message += ": \(dueSoonTitles.prefix(2).joined(separator: ", "))"
                     }
+                }
+                if let g = groupLine {
+                    if !message.isEmpty { message += " | " }
+                    message += g
                 }
 
                 await sendCommitmentReminderNotification(

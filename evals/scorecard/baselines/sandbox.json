@@ -209,6 +209,14 @@
       "feature": "people",
       "violations": 0
     },
+    "people.groups_are_places": {
+      "feature": "people",
+      "violations": 0
+    },
+    "people.individuals_only": {
+      "feature": "people",
+      "violations": 0
+    },
     "people.named": {
       "feature": "people",
       "violations": 0
@@ -391,7 +399,7 @@
     },
     "people.shown": {
       "band": 0,
-      "value": 23
+      "value": 16
     },
     "questions.open": {
       "band": 0,
@@ -407,7 +415,7 @@
     },
     "todos.open": {
       "band": 0,
-      "value": 104
+      "value": 103
     },
     "values.active": {
       "band": 0,
@@ -415,6 +423,6 @@
     }
   },
   "overall": 93.4,
-  "saved_at": "2026-11-28T08:31:29Z",
+  "saved_at": "2026-11-28T08:42:56Z",
   "version": "6.1.2"
 }

@@ -45,7 +45,7 @@ launchctl load ~/Library/LaunchAgents/com.msfoundry.alfred.plist
 # 6. VERIFY FIRST (see "Post-Deploy Verification Checklist" below).
 
 # 7. SCORE IT — the checklist proves your change works; this proves nothing else broke.
-./scripts/eval.sh --gate            # ~5s, 73 invariants, no model calls. Exit 1 = regression.
+./scripts/eval.sh --gate            # ~5s, 75 invariants, no model calls. Exit 1 = regression.
 #    It scores .build/release/alfred, which step 1 just built, against a frozen copy of your
 #    data on port 8081 — so it is this binary, and it cannot touch anything real.
 #    An UNEXPLAINED regression is a stop: find out why before merging.
@@ -318,7 +318,7 @@ For prompt/LLM behavior changes:
 
 ## The Scorecard (`./scripts/eval.sh`)
 
-73 deterministic invariants across all 16 features — referential integrity, the gates the
+75 deterministic invariants across all 16 features — referential integrity, the gates the
 synthesis pass promises to keep, and source-level checks that the four intent files stay in step.
 About five seconds, no model calls, no cost. Full detail in `evals/scorecard/README.md`.
 

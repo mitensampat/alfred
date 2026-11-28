@@ -57,7 +57,7 @@ textarea,input,select{font:inherit;color:inherit}
 .me{position:relative;width:40px;height:40px;border-radius:20px;border:1px solid var(--line);background:var(--card);font-weight:600;font-size:15px;padding:0;flex:0 0 auto}
 .dot{position:absolute;top:1px;right:1px;width:9px;height:9px;border-radius:5px;background:var(--warm);border:2px solid var(--paper)}
 .date{font-size:14px;color:var(--quiet)}
-.tabbar{position:fixed;left:0;right:0;bottom:0;height:calc(72px + env(safe-area-inset-bottom));padding:6px 8px env(safe-area-inset-bottom);background:color-mix(in srgb,var(--paper) 94%,transparent);backdrop-filter:blur(10px);border-top:1px solid var(--hair);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));z-index:30}
+.tabbar{position:fixed;left:0;right:0;bottom:0;height:calc(72px + env(safe-area-inset-bottom));padding:6px 8px env(safe-area-inset-bottom);background:color-mix(in srgb,var(--paper) 94%,transparent);backdrop-filter:blur(10px);border-top:1px solid var(--hair);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));z-index:30}
 .tab{border:none;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:12px;color:var(--faint);padding:0;min-height:52px}
 .tab.on{color:var(--ink);font-weight:600}
 .fab{position:fixed;right:20px;bottom:calc(88px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:28px;border:none;background:var(--accent);color:var(--on-accent);display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(31,30,27,.18);z-index:31}
@@ -336,8 +336,8 @@ textarea.field{resize:none}
 const TOKEN_KEY = 'alfred_auth_token', EXPIRES_KEY = 'alfred_auth_expires';
 const S = {
   tab: 'now', token: null, me: '',
-  now: null, todos: null, fronts: null, people: null, status: null,
-  filter: 'all', pfilter: 'all', addPerson: false, addPersonName: '', showMore: false, replyId: null,
+  now: null, todos: null, fronts: null, people: null, groups: null, status: null,
+  filter: 'all', pfilter: 'all', gfilter: 'all', replyDirect: {}, addPerson: false, addPersonName: '', showMore: false, replyId: null,
   q: '', openGroups: {}, showWaiting: false, review: null,
   expanded: {}, ctx: {},   // rows opened in place, and the conversations already fetched (by to-do id)
   sheet: null,           // { kind, id, data }
@@ -401,7 +401,7 @@ function start() {
   ['tabbar','fab'].forEach(id => document.getElementById(id).classList.remove('hidden'));
   applyTheme();
   const want = (location.hash || '').replace('#', '');
-  if (['now','todos','fronts','people'].includes(want)) S.tab = want;
+  if (['now','todos','fronts','people','groups'].includes(want)) S.tab = want;
   renderNav(); go(S.tab); loadStatus();
   if (PAGE_TITLES[want]) openPage(want);
   if (want === 'wa') openWa();
@@ -413,7 +413,7 @@ function start() {
     if (!h) return;
     if (PAGE_TITLES[h]) { if (S.page !== h) openPage(h); return; }
     if (h === 'wa') { openWa(); return; }
-    if (['now','todos','fronts','people'].includes(h) && (S.tab !== h || S.page)) go(h);
+    if (['now','todos','fronts','people','groups'].includes(h) && (S.tab !== h || S.page)) go(h);
   });
   const action = new URLSearchParams(location.search).get('notify_action');
   setTimeout(() => checkCapture(action === 'post-meeting'), action === 'post-meeting' ? 500 : 2000);
@@ -444,13 +444,14 @@ const ICONS = {
   todos: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 12.2l2.4 2.4 4.6-5"/>',
   fronts: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
   people: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.8-3 3-4.5 5.5-4.5s4.7 1.5 5.5 4.5"/><circle cx="16.8" cy="9.5" r="2.5"/><path d="M15.5 14.6c2.3.1 4 1.5 4.8 4.1"/>',
+  groups: '<path d="M4 5.5h10a2 2 0 0 1 2 2v4.5a2 2 0 0 1-2 2H9l-3.5 3v-3H4a2 2 0 0 1-2-2V7.5a2 2 0 0 1 2-2z"/><path d="M18.5 9.5H20a2 2 0 0 1 2 2V15a2 2 0 0 1-2 2v2.5L17 17h-4"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   pin: '<path d="M9 4h6l-1 6 4 3H6l4-3-1-6zM12 13v7"/>',
   chev: '<path d="M9 6l6 6-6 6"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
 };
 const icon = (k, s = 17, w = 1.8) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k]}</svg>`;
-const TABS = [['now','Now'],['todos','To-dos'],['fronts','Fronts'],['people','People']];
+const TABS = [['now','Now'],['todos','To-dos'],['fronts','Fronts'],['people','People'],['groups','Groups']];
 function renderNav() {
   document.getElementById('tabbar').innerHTML = TABS.map(([k, l]) => `<button type="button" class="tab ${S.tab===k&&!S.page?'on':''}" ${S.tab===k&&!S.page?'aria-current="page"':''} onclick="go('${k}')">${icon(k, 22, 1.7)}<span>${l}</span></button>`).join('');
   document.getElementById('railTabs').innerHTML = TABS.map(([k, l]) => `<button type="button" class="railtab ${S.tab===k&&!S.page?'on':''}" ${S.tab===k&&!S.page?'aria-current="page"':''} onclick="go('${k}')">${icon(k, 24, 1.7)}<span>${l}</span></button>`).join('');
@@ -469,6 +470,7 @@ async function load(tab) {
     if (tab === 'todos') S.todos = await api('/api/v2/todos?filter=' + encodeURIComponent(S.filter));
     if (tab === 'fronts') S.fronts = await api('/api/v2/fronts');
     if (tab === 'people') S.people = await api('/api/v2/people');
+    if (tab === 'groups') S.groups = await api('/api/v2/groups');
   } catch (e) { if (e.message !== 'unauthorized') console.error(e); }
   if (tab === S.tab) renderView();
   renderAside();
@@ -497,6 +499,7 @@ function renderView() {
   }
   if (S.tab === 'fronts') el.innerHTML = S.fronts ? viewFronts() : '<div class="loading">Loading…</div>';
   if (S.tab === 'people') el.innerHTML = S.people ? viewPeople() : '<div class="loading">Loading…</div>';
+  if (S.tab === 'groups') el.innerHTML = S.groups ? viewGroups() : '<div class="loading">Loading…</div>';
   // A background refresh (every two minutes, and on every visibilitychange) rebuilds this view
   // wholesale, which would otherwise throw away a half-typed name and the caret with it.
   if (S.tab === 'people' && S.addPerson) restoreAddPerson();
@@ -504,16 +507,31 @@ function renderView() {
 
 // ── a to-do as a post-style card (now tab) ──
 function whoLine(t) {
-  const who = t.person || t.front_name || 'You';
-  const sub = t.person && t.front_name ? '· ' + t.front_name : '';
+  const who = t.person || t.group || t.front_name || 'You';
+  const sub = t.person && t.group ? '· in ' + t.group : (t.person && t.front_name ? '· ' + t.front_name : '');
   return `<div class="who"><b>${esc(who)}</b><span style="color:var(--quiet)">${esc(sub)}</span></div>`;
 }
-function primaryLabel(t) { return t.action === 'reply' ? 'Reply' : (t.action === 'decide' ? 'Decide' : 'Done'); }
+function primaryLabel(t) { return t.action === 'reply' ? (t.group_jid ? 'Reply in group' : 'Reply') : (t.action === 'decide' ? 'Decide' : 'Done'); }
+// A group to-do is answered in the group by default. When the person has a chat of their own,
+// the reply can be taken there instead; the choice is per to-do and nothing is sent until Send.
+const replyDirect = t => !!(t.group_jid && S.replyDirect[t.id]);
+function replyTo(t) { return t.group_jid && !replyDirect(t) ? 'To ' + t.group + ' · WhatsApp group' : 'To ' + firstName(t.person) + ' · WhatsApp'; }
+function replyDraft(t) {
+  if (t.draft) return t.draft;
+  if (t.group_jid && !replyDirect(t)) return t.person ? firstName(t.person) + ', ' : '';
+  return 'Hi ' + firstName(t.person) + ', ';
+}
+function replySwitch(t) {
+  if (!t.group_jid || !t.person || !t.direct_ok) return '';
+  return `<button type="button" class="link" onclick="toggleDirect(${ja(t.id)})">${replyDirect(t) ? 'Reply in the group instead' : 'Message ' + esc(firstName(t.person)) + ' directly instead'}</button>`;
+}
+function toggleDirect(id) { S.replyDirect[id] = !S.replyDirect[id]; if (S.sheet && S.sheet.kind === 'todo') renderSheet(); else renderView(); }
+const replyBody = (id, text) => Object.assign({ id, text }, S.replyDirect[id] ? { to: 'direct' } : {});
 function postCard(t) {
   const why = String(t.why || ''); const meta = why.charAt(0).toUpperCase() + why.slice(1);
-  const compose = S.replyId === t.id ? `<div class="compose"><div class="label" style="font-size:12px">To ${esc(firstName(t.person))} · WhatsApp</div>
-      <textarea id="reply-${esc(t.id)}" rows="4" aria-label="Reply">${esc(t.draft || ('Hi ' + firstName(t.person) + ', '))}</textarea>
-      <div style="margin-top:6px;display:flex;gap:6px"><button type="button" class="btn" onclick="sendReply('${esc(t.id)}')">Send</button><button type="button" class="ghost" onclick="S.replyId=null;renderView()">Cancel</button></div></div>` : '';
+  const compose = S.replyId === t.id ? `<div class="compose"><div class="label" style="font-size:12px">${esc(replyTo(t))}</div>
+      <textarea id="reply-${esc(t.id)}" rows="4" aria-label="Reply">${esc(replyDraft(t))}</textarea>
+      <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><button type="button" class="btn" onclick="sendReply('${esc(t.id)}')">Send</button><button type="button" class="ghost" onclick="S.replyId=null;renderView()">Cancel</button>${replySwitch(t)}</div></div>` : '';
   return `<article class="card press post">
     ${whoLine(t)}
     <div class="meta ${t.urgent?'urgent':''}">${t.urgent?'<span class="wdot"></span>':''}${esc(meta)}</div>
@@ -545,8 +563,8 @@ function evLine(t, two) {
 }
 function dirLabel(t) { return !t.person ? '' : (t.direction === 'they_owe' ? 'owes you' : (t.direction === 'i_owe' ? 'you owe' : '')); }
 function whoHtml(t) {
-  const who = t.person || t.front_name || ''; if (!who) return '';
-  const bits = [dirLabel(t), t.person && t.front_name ? t.front_name : ''].filter(Boolean).join(' · ');
+  const who = t.person || t.group || t.front_name || ''; if (!who) return '';
+  const bits = [dirLabel(t), t.person && t.group ? 'in ' + t.group : '', (t.person || t.group) && t.front_name ? t.front_name : ''].filter(Boolean).join(' · ');
   return `<div class="who"><b>${esc(who)}</b>${bits ? ` <span style="color:var(--quiet)">· ${esc(bits)}</span>` : ''}</div>`;
 }
 // The line under every title: why this to-do exists. Tapping it opens the proof in place
@@ -577,7 +595,7 @@ function rowExpand(t) {
       ${canReply(t) ? `<button type="button" class="btn outline" onclick="openTodo(${ja(t.id)},true)">Reply</button>` : ''}
       <button type="button" class="ghost" onclick="openTodo(${ja(t.id)})">Open</button></div></div>`;
 }
-const canReply = t => !!t.person && String(t.thread_id || '').includes('@') && !String(t.thread_id).endsWith('@g.us');
+const canReply = t => String(t.thread_id || '').includes('@') && (!!t.group_jid || (!!t.person && !String(t.thread_id).endsWith('@g.us')));
 async function ensureCtx(id) {
   const t = findTodo(id); if (!t || !t.thread_id || (S.ctx[id] && !S.ctx[id].failed)) return;
   try { S.ctx[id] = await api('/api/v2/todos/context?id=' + encodeURIComponent(id)); } catch (e) { S.ctx[id] = { messages: [], failed: true }; }
@@ -760,7 +778,7 @@ function personCard(p) {
     <button type="button" class="rowmain" onclick="openPerson(${ja(p.name)})">
       <span class="top"><span class="pname">${esc(p.name)}</span><span class="small" style="${hot?'color:var(--warmtext)':''}">${esc(age)}</span></span>
       <span class="line" style="margin-top:4px">${esc(p.line)}${p.more ? ' · +' + p.more + ' more' : ''}</span>
-      <span class="foot"><span>You owe ${p.you_owe}</span><span>${p.they_owe ? 'Waiting on ' + p.they_owe : 'Nothing waiting'}</span></span>
+      <span class="foot"><span>You owe ${p.you_owe}</span><span>${p.they_owe ? 'Waiting on ' + p.they_owe : 'Nothing waiting'}</span>${p.in_groups ? `<span>+${p.in_groups} in groups</span>` : ''}</span>
     </button>
     <button type="button" class="pinbtn ${p.pinned?'on':''}" aria-pressed="${p.pinned?'true':'false'}" aria-label="${p.pinned?'Unpin':'Pin'} ${esc(p.name)}" onclick="togglePin(${ja(p.name)},${!!p.pinned})">${icon('pin', 18)}</button>
   </div>`;
@@ -791,6 +809,66 @@ function viewPeople() {
   return h;
 }
 function setPeopleFilter(k) { S.pfilter = k; renderView(); }
+
+// ── groups: places, not people ──
+// A promise made in a group lives with the group. People stays a list of individuals.
+function groupCard(g) {
+  const sel = S.sheet && S.sheet.kind === 'group' && S.sheet.id === g.jid && isWide();
+  const age = g.oldest_days ? g.oldest_days + 'd' : 'today';
+  const hot = g.you_owe > 0 && g.oldest_days >= 7;
+  return `<div class="card press ent ${sel?'sel':''}">
+    <span class="avatar" aria-hidden="true" style="border-radius:12px">${esc(g.initials)}</span>
+    <button type="button" class="rowmain" onclick="openGroup(${ja(g.jid)})">
+      <span class="top"><span class="pname">${esc(g.name)}</span><span class="small" style="${hot?'color:var(--warmtext)':''}">${esc(age)}</span></span>
+      <span class="line" style="margin-top:4px">${esc(g.line)}${g.more ? ' · +' + g.more + ' more' : ''}</span>
+      <span class="foot"><span>You owe ${g.you_owe}</span><span>${g.they_owe ? 'Waiting on ' + g.they_owe : 'Nothing waiting'}</span>${g.suggested ? `<span>${g.suggested} to review</span>` : ''}</span>
+    </button>
+  </div>`;
+}
+const GROUP_FILTERS = [['all','All'],['owe','You owe'],['owed','Waiting on them'],['review','To review']];
+const GROUP_EMPTY = { all: 'Nothing open in your groups. A group appears here when you promise something in it, or someone there promises you.',
+                      owe: 'You owe nothing in a group.', owed: 'You are not waiting on anyone in a group.', review: 'Nothing to review.' };
+function groupMatch(g) {
+  if (S.gfilter === 'owe') return g.you_owe > 0;
+  if (S.gfilter === 'owed') return g.they_owe > 0;
+  if (S.gfilter === 'review') return g.suggested > 0;
+  return true;
+}
+function viewGroups() {
+  const d = S.groups || {}, rows = (d.groups || []).filter(groupMatch), muted = d.muted || [];
+  let h = `<div style="padding-top:18px"><h1>Groups</h1><div class="label" style="margin-top:6px;font-size:14px">What you said you would do in a group, and what was promised to you there.</div></div>`;
+  h += `<div class="chips" style="margin-top:14px">` + GROUP_FILTERS.map(([k, l]) => `<button type="button" class="chipbtn ${S.gfilter===k?'on':''}" onclick="setGroupFilter('${k}')">${esc(l)}</button>`).join('') + `</div>`;
+  h += `<div class="section">${rows.length ? `<div class="stack">${rows.map(groupCard).join('')}</div>` : `<div class="empty">${esc(GROUP_EMPTY[S.gfilter] || GROUP_EMPTY.all)}</div>`}</div>`;
+  if (muted.length) h += `<div class="section"><div class="label">Muted</div>${muted.map(g => `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;border-bottom:1px solid var(--hair2)"><span style="font-size:15px;min-width:0">${esc(g.name)}</span><button type="button" class="ghost" onclick="muteGroup(${ja(g.jid)},false)">Unmute</button></div>`).join('')}</div>`;
+  return h;
+}
+function setGroupFilter(k) { S.gfilter = k; renderView(); }
+async function openGroup(jid) { if (!jid) return; openSheet('group', jid, null); S.sheet.data = await api('/api/v2/groups/group?jid=' + encodeURIComponent(jid)); renderSheet(); }
+function muteGroup(jid, on) { act(on ? '/api/v2/groups/mute' : '/api/v2/groups/unmute', { jid }, () => act(on ? '/api/v2/groups/unmute' : '/api/v2/groups/mute', { jid })); }
+function sheetGroup(s) {
+  const g = s.data; if (!g) return '<div class="loading">Opening…</div>';
+  const who = t => t.person ? `<div class="label" style="font-size:12px">${esc(t.kind === 'waiting' ? firstName(t.person) + ' owes you' : 'with ' + firstName(t.person))}${t.age_days ? ' · ' + t.age_days + 'd' : ''}</div>` : (t.age_days ? `<div class="label" style="font-size:12px">${t.age_days}d</div>` : '');
+  const rowStyle = 'display:flex;align-items:center;gap:6px;min-height:56px;border-bottom:1px solid var(--hair2)';
+  const review = (g.suggested || []).map(t => `<div style="padding:12px 0;border-bottom:1px solid var(--hair2)">
+      <button type="button" class="rowmain" onclick="openTodo(${ja(t.id)})"><div class="t">${esc(t.title)}</div>${who(t)}</button>
+      ${evLine(t, true)}
+      <div style="margin-top:8px;display:flex;gap:6px"><button type="button" class="btn outline" style="height:34px;padding:0 14px" onclick="accept(${ja(t.id)})">Add to my list</button><button type="button" class="ghost" onclick="dismissTodo(${ja(t.id)})">Not mine</button></div></div>`).join('');
+  const owe = (g.owe || []).map(t => `<div style="${rowStyle}"><button type="button" class="check" style="margin-left:-10px" aria-label="Mark done: ${esc(t.title)}" onclick="done(${ja(t.id)})"><span></span></button>
+      <button type="button" class="rowmain" onclick="openTodo(${ja(t.id)})"><div class="t">${esc(t.title)}</div>${who(t)}</button>
+      <button type="button" class="btn outline" style="flex:0 0 auto;height:34px;padding:0 12px" onclick="openTodo(${ja(t.id)},true)">Reply</button></div>`).join('');
+  const wait = (g.waiting || []).map(t => `<div style="${rowStyle};justify-content:space-between">
+      <button type="button" class="rowmain" onclick="openTodo(${ja(t.id)})"><div class="t">${esc(t.title)}</div>${who(t)}</button>
+      <span style="flex:0 0 auto;display:flex;align-items:center;gap:2px"><button type="button" class="btn outline" style="height:34px;padding:0 12px" onclick="openTodo(${ja(t.id)},true)">Nudge</button>
+      <button type="button" class="dismissbtn" title="Dismiss" aria-label="Dismiss: ${esc(t.title)}" onclick="dismissWaiting(${ja(t.id)})">${icon('x', 16)}</button></span></div>`).join('');
+  return `<div style="display:flex;align-items:center;gap:14px;padding-top:10px"><span class="avatar" style="width:52px;height:52px;border-radius:14px;font-size:17px">${esc(g.initials)}</span>
+      <div style="min-width:0"><div class="serif" style="font-size:26px;line-height:1.15">${esc(g.name)}</div><div class="label" style="margin-top:4px;font-size:14px">WhatsApp group${g.muted ? ' · muted' : ''}</div></div></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">
+      <button type="button" class="ghost" onclick="muteGroup(${ja(g.jid)},${!g.muted})">${g.muted ? 'Unmute' : 'Mute suggestions'}</button>
+    </div>
+    ${review ? `<div class="sub">To review</div>${review}` : ''}
+    <div class="sub">You owe</div>${owe || '<div class="empty">Nothing. You are square here.</div>'}
+    <div class="sub">Waiting on them</div>${wait || '<div class="empty">Nothing open.</div>'}`;
+}
 function toggleAddPerson() {
   S.addPerson = !S.addPerson;
   if (!S.addPerson) S.addPersonName = '';
@@ -841,7 +919,7 @@ function findTodo(id) {
   const pools = [];
   if (S.now) pools.push(S.now.top || [], S.now.more || [], S.now.pinned ? [S.now.pinned] : []);
   if (S.todos) pools.push(S.todos.today || [], S.todos.upcoming || [], S.todos.someday || [], S.todos.suggested || [], S.todos.waiting || []);
-  if (S.sheet && S.sheet.data) pools.push(S.sheet.data.todos || [], S.sheet.data.owe || []);
+  if (S.sheet && S.sheet.data) pools.push(S.sheet.data.todos || [], S.sheet.data.owe || [], S.sheet.data.waiting || [], S.sheet.data.suggested || []);
   for (const p of pools) { const t = p.find(x => x.id === id); if (t) return t; }
   return null;
 }
@@ -850,7 +928,7 @@ async function act(path, body, undo) {
     const r = await post(path, body);
     if (r.ok === false) { toast(r.message || r.error || 'That did not work.'); return r; }
     toast(r.receipt || 'Done', undo);
-    refresh(); if (S.sheet && ['front','person'].includes(S.sheet.kind)) reopenSheet();
+    refresh(); if (S.sheet && ['front','person','group'].includes(S.sheet.kind)) reopenSheet();
     return r;
   } catch (e) { toast('Could not reach Alfred.'); return { ok: false }; }
 }
@@ -883,7 +961,7 @@ function pin(id) {
 async function sendReply(id) {
   const ta = document.getElementById('reply-' + id); const text = ta ? ta.value.trim() : '';
   if (!text) return;
-  const r = await act('/api/v2/todos/reply', { id, text });
+  const r = await act('/api/v2/todos/reply', replyBody(id, text));
   if (r && r.ok !== false) S.replyId = null;
 }
 function setFilter(k) { S.filter = k; S.todos = null; renderView(); load('todos'); }
@@ -904,14 +982,15 @@ function sheetMode(kind) {
   // Beside the list a to-do needs 420px for itself and a readable column left over for the list;
   // on a narrower wide screen it opens as a dialog instead of covering half the rows.
   if (kind === 'todo') return window.innerWidth >= 1100 ? 'm-side' : 'm-dialog';
-  return ['front','person'].includes(kind) ? 'm-side' : 'm-dialog';
+  return ['front','person','group'].includes(kind) ? 'm-side' : 'm-dialog';
 }
-function openSheet(kind, id, data) { S.sheet = { kind, id, data }; S.showLog = false; renderSheet(); if (S.tab === 'fronts' || S.tab === 'people') renderView(); }
+function openSheet(kind, id, data) { S.sheet = { kind, id, data }; S.showLog = false; renderSheet(); if (S.tab === 'fronts' || S.tab === 'people' || S.tab === 'groups') renderView(); }
 function closeSheet() { const was = S.sheet; S.sheet = null; document.getElementById('sheetHost').innerHTML = ''; document.body.classList.remove('side-open', 'side-reflow'); clearTimeout(_waT); if (was) renderView(); }
 async function reopenSheet() {
   const s = S.sheet; if (!s) return;
   if (s.kind === 'front') s.data = await api('/api/v2/fronts/front?id=' + encodeURIComponent(s.id));
   if (s.kind === 'person') s.data = await api('/api/v2/people/person?name=' + encodeURIComponent(s.id));
+  if (s.kind === 'group') s.data = await api('/api/v2/groups/group?jid=' + encodeURIComponent(s.id));
   renderSheet();
 }
 // `keep`: the same sheet is being redrawn (a resize changed its mode), so whatever is typed in it,
@@ -926,7 +1005,7 @@ function renderSheet(keep) {
     const old = host.querySelector('.sheet'); top = old ? old.scrollTop : 0;
     focusId = document.activeElement && host.contains(document.activeElement) ? document.activeElement.id : '';
   }
-  const inner = ({ add: sheetAdd, you: sheetYou, front: sheetFront, person: sheetPerson, todo: sheetTodo, snooze: sheetSnooze, review: sheetReview, activate: sheetActivate, migrate: sheetMigrate, newfront: sheetNewFront, chat: sheetChat, wa: sheetWa, mirror: sheetMirror, skill: sheetSkill, export: sheetExport, capture: sheetCapture })[s.kind](s);
+  const inner = ({ add: sheetAdd, you: sheetYou, front: sheetFront, person: sheetPerson, group: sheetGroup, todo: sheetTodo, snooze: sheetSnooze, review: sheetReview, activate: sheetActivate, migrate: sheetMigrate, newfront: sheetNewFront, chat: sheetChat, wa: sheetWa, mirror: sheetMirror, skill: sheetSkill, export: sheetExport, capture: sheetCapture })[s.kind](s);
   const pinned = s.kind === 'todo';
   host.innerHTML = `${mode !== 'm-side' ? '<button type="button" class="scrim" aria-label="Close" onclick="closeSheet()"></button>' : ''}
     <div class="sheet ${mode}" role="dialog" aria-modal="${mode !== 'm-side'}">${mode === 'm-sheet' ? '<div class="grab"><span></span></div>' : ''}
@@ -1196,7 +1275,7 @@ function msgTime(iso) { const d = new Date(iso); return isNaN(d) ? '' : d.toLoca
 function sheetReplyFocus() { const ta = document.getElementById('tdReply'); if (!ta) return; ta.scrollIntoView({ block: 'center' }); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
 async function sheetSend(id) {
   const ta = document.getElementById('tdReply'); const text = ta ? ta.value.trim() : ''; if (!text) return;
-  const r = await act('/api/v2/todos/reply', { id, text });
+  const r = await act('/api/v2/todos/reply', replyBody(id, text));
   if (r && r.ok !== false) closeSheet();
 }
 function quoteHtml(t) {
@@ -1208,7 +1287,8 @@ function sheetTodo(s) {
   const t = s.data;
   const fronts = (S.fronts && S.fronts.fronts) || (S.now && S.now.fronts_glance) || [];
   const opts = ['<option value="">No front</option>'].concat(fronts.map(f => `<option value="${esc(f.id)}" ${t.front_id===f.id?'selected':''}>${esc(f.name)}</option>`)).join('');
-  const dir = t.person ? (t.direction === 'they_owe' ? firstName(t.person) + ' owes you this' : (t.direction === 'i_owe' ? 'You owe ' + firstName(t.person) + ' this' : '')) : '';
+  const dir = t.person ? (t.direction === 'they_owe' ? firstName(t.person) + ' owes you this' : (t.direction === 'i_owe' ? 'You owe ' + firstName(t.person) + ' this' : ''))
+                       : (t.group_jid ? (t.kind === 'waiting' ? 'Owed to you in the group' : 'You said you would, in the group') : '');
   const waiting = t.kind === 'waiting', sug = t.status === 'suggested', reply = canReply(t);
   return `<div class="close pin"><div class="label" style="min-width:0">${esc([t.source_note, dir].filter(Boolean).join(' · '))}</div><button type="button" onclick="closeSheet()">Close</button></div>
     <label for="tdTitle" class="label" style="display:block;margin-top:10px">To-do</label>
@@ -1221,9 +1301,9 @@ function sheetTodo(s) {
       <label class="label">Due<input id="tdDue" type="date" class="field" style="padding:10px 12px;font-size:15px" value="${esc(t.due || '')}" onchange="tdDirty()"></label>
     </div>
     <div id="tdCtx">${ctxBlock(t)}</div>
-    ${reply ? `<div class="compose"><label for="tdReply" class="label" style="font-size:12px">To ${esc(firstName(t.person))} · WhatsApp</label>
-      <textarea id="tdReply" rows="3">${esc(t.draft || ('Hi ' + firstName(t.person) + ', '))}</textarea>
-      <div style="margin-top:6px"><button type="button" class="btn" onclick="sheetSend(${ja(t.id)})">${waiting ? 'Send nudge' : 'Send and mark done'}</button></div></div>` : ''}
+    ${reply ? `<div class="compose"><label for="tdReply" class="label" style="font-size:12px">${esc(replyTo(t))}</label>
+      <textarea id="tdReply" rows="3">${esc(replyDraft(t))}</textarea>
+      <div style="margin-top:6px;display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button type="button" class="btn" onclick="sheetSend(${ja(t.id)})">${waiting ? 'Send nudge' : (t.group_jid && !replyDirect(t) ? 'Send in group and mark done' : 'Send and mark done')}</button>${replySwitch(t)}</div></div>` : ''}
     <div class="sheetfoot">
       ${sug ? `<button type="button" class="btn" onclick="saveTodo(${ja(t.id)},true)">Save and accept</button>`
             : `<button type="button" class="btn" id="tdSave" style="display:none" onclick="saveTodo(${ja(t.id)})">Save</button>
@@ -1463,6 +1543,7 @@ function sheetPerson(s) {
     ${compose}
     <div class="sub">You owe</div>${owe || '<div class="empty">Nothing. You are square.</div>'}
     <div class="sub">Waiting on them</div>${wait || '<div class="empty">Nothing open.</div>'}
+    ${(p.in_groups || []).length ? `<div class="label" style="margin-top:22px">Also open in groups</div><div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">${p.in_groups.map(g => `<button type="button" class="tag" style="border:none" onclick="openGroup(${ja(g.jid)})">${esc(g.name)} · ${g.count}</button>`).join('')}</div>` : ''}
     ${(p.fronts || []).length ? `<div class="label" style="margin-top:22px">Fronts together</div><div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">${p.fronts.map(f => `<button type="button" class="tag" style="border:none" onclick="openFront('${esc(f.id)}')">${esc(f.name)}</button>`).join('')}</div>` : ''}
     ${p.on_time_pct != null ? `<div class="label" style="margin-top:18px">Delivers on time ${p.on_time_pct}% of the time</div>` : ''}
     <button type="button" class="btn big plain" style="margin-top:22px;width:100%" onclick="runSchedule('@schedule ${esc(p.name)} 30m')">Schedule time with ${esc(firstName(p.name))}</button>`;

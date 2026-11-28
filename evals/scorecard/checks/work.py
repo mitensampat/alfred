@@ -259,3 +259,33 @@ def _(t: Target):
     pinned = int(d.get("pinned_count") or 0)
     return bad(1 if pinned > len(d.get("people") or []) else 0,
                f"pinned_count={pinned} exceeds the list")
+
+
+# ── Groups ──────────────────────────────────────────────────────────────────
+# A group is a place, not a person. These two hold the line between the People tab and the
+# Groups tab, which is the whole reason group commitments can be listed at all.
+
+@check("people", "people.groups_are_places", "every group row is a named group thread")
+def _(t: Target):
+    d = t.get("/api/v2/groups")
+    if "__error__" in d:
+        return bad(1, d["__error__"])
+    rows = (d.get("groups") or []) + (d.get("muted") or [])
+    broken = [g for g in rows
+              if not (g.get("name") or "").strip()
+              or not ((g.get("jid") or "").endswith("@g.us") or "@broadcast" in (g.get("jid") or ""))]
+    return bad(len(broken), f"{len(broken)}/{len(rows)} group row(s) without a name or a group thread")
+
+
+@check("people", "people.individuals_only", "no group is listed as a person")
+def _(t: Target):
+    g = t.get("/api/v2/groups")
+    p = t.get("/api/v2/people")
+    if "__error__" in g or "__error__" in p:
+        return skip(g.get("__error__") or p.get("__error__"))
+    group_names = {(x.get("name") or "").strip().lower() for x in (g.get("groups") or [])}
+    group_names.discard("")
+    group_names.discard("unnamed group")
+    leaked = [x.get("name") for x in (p.get("people") or [])
+              if (x.get("name") or "").strip().lower() in group_names]
+    return bad(len(leaked), f"{len(leaked)} group(s) showing up in People: {leaked[:3]}")

@@ -14328,8 +14328,19 @@ extension HTTPServer {
             // "waiting on" item, send without closing — they still owe you).
             guard let id = v2Param(request, "id"), let text = v2Param(request, "text"),
                   let t = TodoStore.shared.get(id) else { return bad("id and text required") }
-            guard let jid = t.threadId, jid.contains("@") else {
+            guard let home = t.threadId, home.contains("@") else {
                 return ok(["ok": false, "error": "No WhatsApp thread is linked to this to-do."])
+            }
+            // A group to-do is answered in the group unless the caller asks for the person's own
+            // chat ("to": "direct"). That is only honoured when the person resolves to exactly one
+            // direct chat; anything less sends nothing.
+            let inGroup = GroupService.isGroup(t)
+            var jid = home
+            if inGroup, v2Param(request, "to") == "direct" {
+                guard let direct = GroupService.directJid(for: t.person) else {
+                    return ok(["ok": false, "error": "Alfred could not find a direct chat with \(t.person ?? "that person")."])
+                }
+                jid = direct
             }
             let sent = await sendViaWhatsAppBridge(jid: jid, message: text)
             guard sent.ok else { return ok(["ok": false, "error": sent.error]) }
@@ -14338,7 +14349,27 @@ extension HTTPServer {
                 await v2SyncCommitments(r)
             }
             let who = t.person?.split(separator: " ").first.map(String.init) ?? "them"
-            return ok(["ok": true, "receipt": "Sent to \(who) on WhatsApp"])
+            let where_ = (inGroup && jid == home) ? "Sent in \(GroupService.name(of: home))" : "Sent to \(who) on WhatsApp"
+            return ok(["ok": true, "receipt": where_])
+
+        // ── groups ──
+        // The other half of People: places, not individuals. A to-do made in a group lives here.
+        case ("GET", "/api/v2/groups"):
+            return ok(GroupService.list())
+
+        case ("GET", "/api/v2/groups/group"):
+            guard let jid = request.queryParams["jid"]?.trimmedNonEmpty else { return bad("jid required") }
+            return ok(GroupService.detail(jid: jid, schedules: await rewireSchedules()))
+
+        case ("POST", "/api/v2/groups/mute"), ("POST", "/api/v2/groups/unmute"):
+            guard let jid = v2Param(request, "jid"), DeskService.isGroupThread(jid) else { return bad("jid required") }
+            let name = GroupService.name(of: jid)
+            if request.path.hasSuffix("/unmute") {
+                let n = GroupService.unmute(jid)
+                return ok(["ok": true, "receipt": "Listening to \(name) again" + (n > 0 ? " · \(n) back in review" : "")])
+            }
+            let n = GroupService.mute(jid)
+            return ok(["ok": true, "receipt": "Muted \(name)" + (n > 0 ? " · \(n) hidden" : "")])
 
         // ── fronts ──
         case ("GET", "/api/v2/fronts"):
