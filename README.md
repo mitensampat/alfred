@@ -4,7 +4,7 @@
 
 ![macOS](https://img.shields.io/badge/macOS-13%2B-blue)
 ![Swift](https://img.shields.io/badge/Swift-5.9%2B-orange)
-![Version](https://img.shields.io/badge/version-6.1.1-green)
+![Version](https://img.shields.io/badge/version-6.2.0-green)
 
 ---
 
@@ -12,17 +12,52 @@
 
 Most productivity tools make you do the organizing. Alfred flips that. It runs continuously on your Mac — embedded in your messages, calendar, tasks, and notes — and gives you two things:
 
-**The app** — one surface that works on phone, iPad and desktop, built around a single to-do list that spans every source Alfred reads. Four views:
+**The app** — one surface that works on phone, iPad and desktop, built around a single to-do list that spans every source Alfred reads. Five views:
 - **Now** — one line about what deserves your attention, then your top three as cards you act on in place
 - **To-dos** — one list, filterable by front or by person, with everything Alfred extracts held in a suggestion tray until you accept it
 - **Fronts** — the handful of things you're actively pushing on, each with its open decision and who's involved
 - **People** — who is waiting on you and who has gone quiet
+- **Groups** — what you owe, and what you are owed, in each WhatsApp group you take part in
 
 **The Coach** — surfaces the right thing at the right time. Tomorrow's calendar is about to overwhelm you → it tells you tonight, while you can still act. You're losing touch with important work, or a pattern is showing up on a relationship thread → it says so, proactively. Coaching runs on modular **skills** and **analysis lenses** you can turn on, off, and author yourself.
 
 Underneath both sits **the self-model** — a durable, portable portrait of how *you* operate: your fronts, the principles you actually run on, the people in your world, and the patterns Alfred has noticed. It gets sharper the longer Alfred watches, and you can read the whole thing as a living **You-Wiki**.
 
 ---
+
+## What's new in 6.2.0
+
+**Groups: Alfred starts listening where the work actually happens.**
+
+Until this release every commitment made in a WhatsApp group was extracted and then thrown away.
+The to-do list treated a thread as a person, and a group is not somebody waiting on you, so
+anything said in one was filtered out before it reached the list. A commitment now carries two
+separate facts: who it is with, and where it was said.
+
+- **Groups is a fifth tab, beside People.** One row per group: what you owe there, what you are
+  waiting on, and what is waiting for your review. People stays individuals only, and a person's
+  row points across with a count ("+2 in groups") so nothing is shown twice.
+- **Group commitments arrive as suggestions**, never straight onto your list, dated to the day
+  they were said. What was promised to you goes to waiting. A noisy group can be muted.
+- **Alfred knows who a message is for.** The WhatsApp bridge now records who each message
+  @-mentions and which message it replies to, so "was this asked of me?" no longer depends on
+  finding your name in the text. Mentions are shown by name instead of a bare number.
+- **Reply in the group, quoting the original.** A reply from a group to-do is answered in the
+  group and quotes the message it came from; you can take it to that person's direct chat
+  instead. Nothing is sent until you press Send.
+- **Scans follow you, not a list.** Every commitment scan now also reads any group where you
+  wrote, were mentioned, or were replied to in the window, on top of your favourites.
+- The reminder push names the groups you owe something in.
+
+Also in 6.2.0: **Talk to Alfred**, a free-form chat with `@` tags for the people and fronts
+Alfred tracks; `@schedule` in natural language; a renamed workspace keeps its identity, so its
+front no longer quietly dies; the login screen shows the version and a live clock; and new
+installs start on Claude Sonnet 5.5.
+
+**Upgrading:** set `ai.model` in `~/.config/alfred/config.json` to `claude-sonnet-5-5`
+(`claude-sonnet-4-5-20250929` retires on 30 November 2026), and rebuild the WhatsApp bridge with
+`./scripts/wa-bridge.sh build && ./scripts/wa-bridge.sh install`. Your pairing is kept. Full
+notes are on the [6.2.0 release](https://github.com/mitensampat/alfred/releases/tag/v6.2.0).
 
 ## What's new in 6.1.1
 
@@ -126,12 +161,13 @@ Success notifications are off for every routine, and a routine that fails now te
 
 ### The app
 
-One surface, four views, served at `/` and installable to your home screen:
+One surface, five views, served at `/` and installable to your home screen:
 
 - **Now** — your top three, ranked by leverage and asymmetry (who's blocked, what's time-critical, whose reliability data says this will slip). Every card acts in place, with Undo. Sending stays an explicit confirm.
 - **To-dos** — a single list across messages, calendar, commitments, meeting capture and anything you type. Suggestions stay in a tray until accepted; "waiting" items track what others owe you without padding your list.
 - **Fronts** — the things you're running, each with owner, date, and the single decision it's waiting on. Mark one done and it moves to an archive.
-- **People** — what you owe, what they owe, on-time reliability, a ready-to-send draft, and scheduling.
+- **People** — what you owe, what they owe, on-time reliability, a ready-to-send draft, and scheduling. Individuals only.
+- **Groups** — one row per WhatsApp group: what you owe there, what you are waiting on, and what is waiting for review. Reply in the group, quoting the message the to-do came from, or mute a group that is mostly noise.
 
 ### The Coach
 
@@ -171,11 +207,12 @@ Direct instructions ("always do X", "never do Y") become permanent immediately; 
 
 Scans your WhatsApp, iMessage, and Signal conversations for commitments — things you've promised and things owed to you:
 
-- Detects participation level (active vs. observer) to filter group-chat noise
+- Reads the WhatsApp groups you take part in — ones where you wrote, were @-mentioned or were replied to — and keeps what was said there under the group, not under a person
+- Detects participation level (active vs. observer) to filter group-chat noise, and knows which messages were addressed to you
 - Tracks both directions: `i_owe` and `they_owe`
 - Feeds the one to-do list, deduplicated when the same promise shows up in several places
 - Runs closure detection against recent messages and syncs bidirectionally with Notion
-- Open, pending-closure, and recently-closed items are visible by counterparty on People
+- Open, pending-closure, and recently-closed items are visible by counterparty on People, and by group on Groups
 
 ### Notion integration (optional)
 
@@ -188,7 +225,7 @@ Notion is a first-class backbone but genuinely optional — Alfred runs without 
 
 ### Message sources
 
-- **WhatsApp** — via a network bridge (send + ingest over the protocol, no Full Disk Access needed once paired) with a local-DB fallback
+- **WhatsApp** — via a network bridge (send + ingest over the protocol, no Full Disk Access needed once paired) with a local-DB fallback. The bridge records @-mentions and reply-to for group messages and can send a quoted reply
 - **Signal** — read without Full Disk Access via an isolated decrypt helper
 - **iMessage** — read directly from the local database (requires Full Disk Access)
 
@@ -208,7 +245,7 @@ Alfred is a single Swift binary that runs as a macOS LaunchAgent. One process, o
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
-│                      Coach Alfred 6.0.0                           │
+│                      Coach Alfred 6.2.0                           │
 │                                                                    │
 │  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌────────────────┐    │
 │  │   Todo    │  │  Coach   │  │  Self-   │  │   Learning     │    │
@@ -228,7 +265,7 @@ Alfred is a single Swift binary that runs as a macOS LaunchAgent. One process, o
 │                             │                                      │
 │  ┌──────────────────────────▼──────────────────────────────────┐  │
 │  │                     HTTP API Server (Port 8080)              │  │
-│  │  /api/v2/now  /todos  /fronts  /people  /capture  /api/chat  │  │
+│  │  /api/v2/now  /todos  /fronts  /people  /groups   /api/chat  │  │
 │  └──────────────────────────┬───────────────────────────────────┘  │
 │                              │                                     │
 │  ┌────────┬────────┬─────────┼─────────┬────────┬────────┐        │

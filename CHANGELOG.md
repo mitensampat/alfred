@@ -5,6 +5,39 @@ All notable changes to Alfred will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.2.0] - 2026-11-28
+
+Groups. Commitments made in WhatsApp groups reach the to-do list for the first time. Full notes:
+https://github.com/mitensampat/alfred/releases/tag/v6.2.0
+
+### Added
+
+- **Groups tab** beside People: one row per group with what you owe, what you are waiting on and
+  what is waiting for review. Per-group mute. People stays individuals only, with a "+N in
+  groups" pointer.
+- **Who and where are separate facts** on a to-do: the person it is with, and the direct chat or
+  group it was said in. Group commitments arrive as suggestions, dated to the day they were said.
+- **WhatsApp bridge records @-mentions and reply-to**, marks messages addressed to you, names
+  mentioned numbers, and sends quoted replies (`POST /send` takes `quote_id`).
+- **Reply in the group**, quoting the source message, or take it to the person's direct chat.
+- **Participation-based scans**: every commitment scan also reads groups where you wrote, were
+  mentioned or were replied to. `GET /api/v2/groups/coverage`, `POST /api/v2/groups/backfill`.
+- **Talk to Alfred**: free-form chat with `@` tags for people and fronts, live coaching
+  recommendations in the prompt, and `@schedule` in natural language.
+- The login screen shows the version and a live clock.
+
+### Changed
+
+- Default model is Claude Sonnet 5.5. `claude-sonnet-4-5-20250929` retires on 2026-11-30.
+- The scorecard grows from 73 to 75 checks.
+
+### Fixed
+
+- A renamed workspace keeps its identity, so its front no longer dies when the wording changes.
+- A dismissed workspace is not a front; a merged-away workspace's activity counts on the one it
+  joined.
+- The DMG installs the service worker and web-app manifest where the server looks for them.
+
 ## [6.0.0] - 2026-11-06
 
 The most intelligent and easiest to use version of Alfred. Everything Alfred does is now reached

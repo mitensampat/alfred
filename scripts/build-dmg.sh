@@ -138,13 +138,12 @@ for page in app.html setup.html; do
     fi
 done
 
-# Copy PWA resources (service worker, manifest, icons)
-mkdir -p "${APP_BUNDLE}/Contents/Resources/web"
+# Copy PWA resources (service worker, manifest, icons) beside app.html. The server looks for
+# them in Contents/Resources itself; in a web/ subfolder they 404, and without the service
+# worker the installed web app gets no push and cannot be added to the home screen.
 for f in sw.js manifest.json icon-192.png icon-512.png; do
     if [[ -f "Sources/GUI/Resources/${f}" ]]; then
-        cp "Sources/GUI/Resources/${f}" "${APP_BUNDLE}/Contents/Resources/web/"
-    elif [[ -f "${HOME}/.config/alfred/web/${f}" ]]; then
-        cp "${HOME}/.config/alfred/web/${f}" "${APP_BUNDLE}/Contents/Resources/web/"
+        cp "Sources/GUI/Resources/${f}" "${APP_BUNDLE}/Contents/Resources/"
     fi
 done
 
