@@ -256,6 +256,7 @@ Each intent target maps to a coaching posture via `IntentCoachingRouter`. The po
 - `POST /api/learning/compute` - Trigger pattern computation
 - `GET /api/learning/patterns` - Active learned patterns
 - `POST /api/learning/review?id=X&action=confirmed|corrected|dismissed` - Resolve pattern review
+- `GET /api/hooks/agents` - Agent hooks (Claude Duet, ChatGPT dots): state and connected agents. `POST` sets `{enabled, public_url, write_enabled}`; `POST /api/hooks/agents/revoke {id}` disconnects one. The agents themselves use `/mcp` + `/oauth/*`, which sign in their own way — see `docs/AGENT_HOOKS.md`; `scripts/agent-hooks.py selftest` proves the door after a deploy
 - `POST /api/commitment-tracker/cleanup-orphans` - Clean orphaned closure detections
 - `POST /api/commitment-tracker/sync-from-notion` - Bidirectional sync (Notion→local)
 

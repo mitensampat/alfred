@@ -296,6 +296,13 @@ class HTTPServer {
                 return
             }
 
+            // Agent hooks (Claude Duet, ChatGPT dots) come first: they sign in their own way, and a
+            // request on the public hostname must reach nothing else. See AgentHooks.swift.
+            if let hooked = await agentHookResponse(request) {
+                try await client.send(hooked)
+                return
+            }
+
             // Allow web UI without authentication
             // The app. "/home.html" was the old desk; old bookmarks and the installed PWA land here too.
             if request.path == "/" || request.path == "/index.html" || request.path == "/home.html" {
@@ -671,8 +678,15 @@ class HTTPServer {
     static let publicPages: Set<String> = ["/app.html", "/app", "/setup.html"]
     static let publicIcons: Set<String> = ["/icon-180.png", "/icon-192.png", "/icon-512.png"]
 
+    // What AgentHooks.swift needs from this file, and no more.
+    var agentHookPort: Int { port }
+    var agentHookVersion: String { AlfredApp.version }
+    func agentHookPasscodeMatches(_ given: String) -> Bool { AgentHookStore.sameBytes(given, passcode) }
+    func agentHookRoute(_ request: HTTPRequest) async -> HTTPResponse { await route(request) }
+
     private func route(_ request: HTTPRequest) async -> HTTPResponse {
         if request.path.hasPrefix("/api/v2/") { return await routeRewire(request) }
+        if request.path.hasPrefix("/api/hooks/agents") { return agentHookAdmin(request) }
         switch (request.method, request.path) {
         case ("GET", "/api/health"):
             return handleHealth()
@@ -9719,7 +9733,11 @@ class ClientSocket {
     private func statusText(_ code: Int) -> String {
         switch code {
         case 200: return "OK"
+        case 201: return "Created"
+        case 202: return "Accepted"
         case 302: return "Found"
+        case 405: return "Method Not Allowed"
+        case 429: return "Too Many Requests"
         case 400: return "Bad Request"
         case 401: return "Unauthorized"
         case 404: return "Not Found"

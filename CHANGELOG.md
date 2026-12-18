@@ -5,6 +5,14 @@ All notable changes to Alfred will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Agent hooks for Claude Duet and ChatGPT dots.** Alfred serves a remote MCP server at `/mcp`
+  with its own OAuth sign-in, so a cloud agent can read your agenda, to-dos, fronts and people.
+  Off by default; reading only unless writing is switched on; the public hostname reaches the
+  hooks and nothing else. `scripts/agent-hooks.py`, `docs/AGENT_HOOKS.md`.
+
 ## [6.2.0] - 2026-11-28
 
 Groups. Commitments made in WhatsApp groups reach the to-do list for the first time. Full notes:
